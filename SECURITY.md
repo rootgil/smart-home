@@ -2,7 +2,7 @@
 
 Ce document décrit comment l'application (serveur Node.js, broker MQTT, interface web) est protégée, **pourquoi** chaque mesure a été choisie et **où** elle se trouve dans le code. Il complète la sécurité physique de la maison (détection incendie, gaz, intrusion), qui reste décidée par l'ESP32 même sans réseau (voir le README).
 
-État vérifié le 2026-12-09 : `npm test` → 57 tests réussis ; `npm audit --omit=dev` → 0 vulnérabilité connue.
+État vérifié le 2026-12-09 : `npm test` → 60 tests réussis ; `npm audit --omit=dev` → 0 vulnérabilité connue.
 
 ---
 
@@ -73,7 +73,7 @@ Tests : `server/test/passwords.test.js`, `server/test/db.test.js`, `server/test/
 
 | Menace | Mesure | Justification | Code |
 | --- | --- | --- | --- |
-| Script qui essaie des milliers de mots de passe | Après **5 échecs**, verrouillage de **1 min**, puis 2, 4, 8 min… plafonné à **15 min**. Suivi par identifiant **et** par adresse IP | Un utilisateur qui se trompe n'est gêné qu'une minute ; un robot tombe à quelques essais par heure | `server/security/loginGuard.js` → `createLoginGuard` ; `server.js` → `POST /api/login` |
+| Script qui essaie des milliers de mots de passe | Après **5 échecs**, verrouillage de **1 min**, puis 2, 4, 8 min… plafonné à **15 min**. Compteurs par **couple (identifiant, machine)** et par **machine** : l'attaquant se bloque lui-même, mais ne peut pas verrouiller le compte d'un autre utilisateur qui se connecte depuis son propre appareil | Un utilisateur qui se trompe n'est gêné qu'une minute ; un robot tombe à quelques essais par heure. Un attaquant qui changerait d'adresse à chaque série reste freiné par bcrypt (coût 12) et par la politique de mots de passe | `server/security/loginGuard.js` → `createLoginGuard` ; `server.js` → `POST /api/login` |
 | Savoir si un identifiant existe | **Message d'erreur identique** et **temps de réponse identique** (vérification contre un faux hash si le compte n'existe pas) | Ne pas aider l'attaquant à trouver les comptes valides | `server.js` → `DUMMY_HASH` |
 | Attaque discrète | Chaque échec est **journalisé** ; chaque verrouillage crée une **alerte** (et une notification Telegram si configurée) | L'administrateur voit qu'on essaie d'entrer | `server.js` → `audit`, `raiseAlert('auth_lock')` |
 
@@ -116,12 +116,12 @@ Tests : `server/test/http.test.js`, `server/test/server.test.js` (« en-têtes d
 | --- | --- | --- | --- |
 | Secret écrit dans le code et publié avec lui | Secrets générés **au premier démarrage** dans `server/secrets.json`, fichier **exclu du dépôt** (`.gitignore`). Sous Linux/macOS, créé en mode `0600` (lisible par le seul propriétaire) ; sous Windows, il hérite des droits du dossier de l'utilisateur. Un fichier abîmé n'est jamais écrasé en silence : le serveur refuse de démarrer et explique quoi faire | Chaque installation a ses propres valeurs ; rien de sensible dans le code source | `secrets.js` |
 | Besoin de gérer les secrets à part | Variables d'environnement prioritaires : `SESSION_SECRET`, `MQTT_DEVICE_PASSWORD`, `MQTT_SIMULATOR_PASSWORD`, `ADMIN_PASSWORD` | Compatible avec un déploiement plus formel | idem |
-| Mot de passe admin à fixer sans le taper dans le terminal ni l'écrire dans le code | Fichier `server/.env` lu au démarrage par un chargeur sans dépendance (`security/env.js`). Il est **exclu du dépôt** (`.gitignore`) ; un modèle sans secret réel, `.env.example`, est fourni. Une variable du terminal reste prioritaire. `ADMIN_PASSWORD` y fait foi : si le compte `admin` existe avec un autre mot de passe, celui-ci est remplacé au démarrage, ses sessions ouvertes sont fermées et l'opération est inscrite au journal (`admin_password_env`, source `auth`). Une valeur qui ne respecte pas la politique est **ignorée** | Modifier `.env` suppose déjà l'accès aux fichiers du serveur, donc à la base elle-même : aucun nouveau point d'entrée réseau n'est créé. Le fichier est en clair, au même titre que `secrets.json`, et protégé de la même façon | `security/env.js`, `security/loadEnv.js`, `db.js` |
+| Mot de passe admin à fixer sans le taper dans le terminal ni l'écrire dans le code | Fichier `server/.env` lu au démarrage par un chargeur sans dépendance (`security/env.js`). Il est **exclu du dépôt** (`.gitignore`) ; un modèle sans secret réel, `.env.example`, est fourni. Une variable du terminal reste prioritaire. Une **nouvelle** valeur de `ADMIN_PASSWORD` est appliquée **une seule fois** au compte `admin` existant : ses sessions ouvertes sont fermées et l'opération est inscrite au journal (`admin_password_env`, source `auth`). Le serveur mémorise l'empreinte bcrypt de la valeur appliquée (table interne `app_meta`, jamais exposée par l'API) : un mot de passe changé ensuite dans l'application **n'est pas écrasé** au redémarrage. Une valeur qui ne respecte pas la politique est **ignorée** | Modifier `.env` suppose déjà l'accès aux fichiers du serveur, donc à la base elle-même : aucun nouveau point d'entrée réseau n'est créé. Le fichier est en clair, au même titre que `secrets.json`, et protégé de la même façon | `security/env.js`, `security/loadEnv.js`, `db.js` |
 | Simulateur qui exigerait une configuration | Le simulateur **relit `secrets.json` tout seul** (créé par le serveur au premier démarrage ; il ne le crée jamais lui-même) | La sécurité ne gêne pas le travail en local | `server/simulator.js` |
 
 ### 4.7 Traçabilité
 
-Toutes les actions sont enregistrées dans la table `actions` avec leur auteur et leur source : commandes, scénarios, réglages, badges, comptes, **connexions réussies et échouées**, déconnexions, changements de mot de passe. Les verrouillages et la perte de la carte créent une **alerte**. Le journal est consultable dans **Historique > Journal des actions**. Les événements de connexion (source « Sécurité » : identifiants tapés, adresses IP) ne sont montrés qu'aux **administrateurs**, car un utilisateur tape parfois son mot de passe dans le champ identifiant.
+Toutes les actions sont enregistrées dans la table `actions` avec leur auteur et leur source : commandes, scénarios, réglages, badges, comptes, **connexions réussies et échouées**, déconnexions, changements de mot de passe. Les verrouillages et la perte de la carte créent une **alerte**. Le journal est consultable dans **Historique > Journal des actions**. Les événements de connexion (source « Sécurité » : identifiants tapés, adresses IP) ne sont montrés qu'aux **administrateurs**, car un utilisateur tape parfois son mot de passe dans le champ identifiant. Les **identifiants de badge** (UID RFID) ne sont visibles que par les administrateurs : dans le journal, le badge enregistré apparaît par son nom (« Clé de Paul »), et pour un membre tout identifiant restant est masqué (`••:••:••:D4`), y compris dans les notifications en direct.
 
 Si la connexion au serveur est perdue, l'application l'affiche immédiatement (bandeau rouge, commandes désactivées) et recharge l'état et les alertes manquées dès son retour : l'utilisateur ne regarde jamais des valeurs figées en les croyant à jour.
 
@@ -132,11 +132,11 @@ Si la connexion au serveur est perdue, l'application l'affiche immédiatement (b
 | Risque | Pourquoi il reste | Piste |
 | --- | --- | --- |
 | HTTP et MQTT **non chiffrés** sur le Wi-Fi | Le chiffrement MQTT (TLS) sur l'ESP32 consomme beaucoup de mémoire et demande de gérer des certificats ; jugé disproportionné pour une maquette en réseau local. La protection repose sur le chiffrement WPA2/WPA3 du Wi-Fi | Activer HTTPS (§ 6.2) ; MQTT sur TLS (port 8883) avec `WiFiClientSecure` |
-| **Badges RFID clonables** | Les badges MIFARE Classic (RC522) n'ont qu'un identifiant lisible et copiable | Badges MIFARE DESFire avec authentification, ou code PIN en plus du badge |
+| **Badges RFID clonables** | Les badges MIFARE Classic (RC522) n'ont qu'un identifiant lisible et copiable | Identifiants réservés aux administrateurs (voir § 4.7), ce qui empêche un membre de les relever dans l'application. Pour aller plus loin : badges MIFARE DESFire avec authentification, ou code PIN en plus du badge |
 | **Accès physique** à l'ESP32 | Le mot de passe MQTT est dans le firmware : quelqu'un qui récupère la carte peut le lire | Chiffrement de la flash de l'ESP32 ; changer le mot de passe MQTT si la carte est perdue (§ 6.1) |
 | Accès physique à l'ordinateur serveur | `secrets.json` et la base y sont stockés | Session Windows protégée par mot de passe, chiffrement du disque (BitLocker) |
 | Verrouillage de connexion en mémoire | Les compteurs repartent à zéro au redémarrage du serveur | Acceptable : un redémarrage n'est pas déclenchable à distance |
-| **Blocage volontaire d'un compte** | Le verrouillage par identifiant permet à quelqu'un du Wi-Fi de bloquer la connexion d'un compte (5 essais toutes les 15 min au plus). C'est le prix de la protection contre la force brute ciblée | Une session déjà ouverte n'est pas touchée ; l'alerte « connexion bloquée » signale l'attaque. Avoir deux comptes administrateur |
+| **Blocage d'un compte depuis la même machine** | Le verrouillage étant compté par couple (identifiant, machine), un attaquant ne bloque plus que sa propre machine. Reste un cas : derrière une même adresse IP partagée (rare sur un réseau domestique), il peut gêner un autre utilisateur | Une session déjà ouverte n'est pas touchée ; l'alerte « connexion bloquée » signale l'attaque. Avoir deux comptes administrateur |
 | **Saturation mémoire avant authentification MQTT** | La limite de 4 Ko s'applique aux publications autorisées ; un client non authentifié peut encore envoyer un paquet de connexion volumineux que le broker lit avant de le refuser | Limiter la taille des données lues sur la connexion avant authentification ; pare-feu limitant le port 1883 au réseau local |
 | Mots de passe des comptes antérieurs | Les comptes créés avant cette version gardent leur ancien mot de passe (6 caractères minimum à l'époque) | Réinitialiser ces comptes depuis Réglages > Comptes : le titulaire devra en choisir un conforme |
 | Déni de service sur le Wi-Fi | Hors de portée du logiciel | La sécurité incendie, gaz et intrusion reste gérée par l'ESP32 sans réseau |
@@ -169,7 +169,7 @@ Pour le compte `admin` : écrire le nouveau mot de passe dans `server/.env` (`AD
 
 ```bash
 cd server
-npm test                 # 57 tests : sécurité MQTT, mots de passe, sessions, CSRF, force brute...
+npm test                 # 60 tests : sécurité MQTT, mots de passe, sessions, CSRF, force brute...
 npm audit --omit=dev     # vulnérabilités connues des dépendances
 ```
 
@@ -186,8 +186,8 @@ Sauvegarder `server/smarthome.db` (comptes, historique, réglages) et `server/se
 | `test/secrets.test.js` | secrets générés aléatoirement, conservés, surchargeables |
 | `test/env.test.js` | lecture de `.env` (commentaires, guillemets), variables du terminal prioritaires, fichier absent toléré |
 | `test/passwords.test.js` | longueur, mots de passe courants, identifiant, bcrypt coût 12 |
-| `test/db.test.js` | migration des anciennes bases, admin généré à changer ; `ADMIN_PASSWORD` réaligne le compte admin existant, valeur trop faible ignorée |
+| `test/db.test.js` | migration des anciennes bases, admin généré à changer ; `ADMIN_PASSWORD` réaligne le compte admin existant une seule fois (un changement fait dans l'application est conservé), valeur trop faible ignorée |
 | `test/loginGuard.test.js` | verrouillage après 5 échecs, durée croissante, plafond |
 | `test/mqttAuth.test.js` | authentification, ACL, taille des messages, validation des mesures |
 | `test/http.test.js` | contrôle d'origine, magasin de sessions |
-| `test/server.test.js` | le vrai serveur : en-têtes, CSRF, cookies, mot de passe, MQTT anonyme refusé, sessions après redémarrage, force brute |
+| `test/server.test.js` | le vrai serveur : en-têtes, CSRF, cookies, mot de passe, MQTT anonyme refusé, sessions après redémarrage, force brute (dont : un attaquant ne bloque pas le compte depuis une autre machine), identifiants de badge invisibles pour un membre |

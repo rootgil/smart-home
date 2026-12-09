@@ -114,9 +114,23 @@ function onState(s) {
 
 const EVENT_AS_ALERT = new Set(['bin_full', 'water_skip']);
 
+// Identifiant de badge RFID (A1:B2:C3:D4) : c'est la seule chose à copier pour
+// cloner un badge MIFARE Classic, on ne le montre donc qu'à l'administrateur.
+const UID_IN_TEXT = /\b[0-9A-F]{2}(?::[0-9A-F]{2}){3,9}\b/gi;
+const maskUids = text => typeof text === 'string'
+  ? text.replace(UID_IN_TEXT, uid => '••:••:••:' + uid.slice(-2).toUpperCase()) : text;
+// remplace l'identifiant d'un badge enregistré par son nom (« Clé de Paul »)
+function labelBadges(text) {
+  if (typeof text !== 'string') return text;
+  return text.replace(UID_IN_TEXT, uid => {
+    const b = q.badgeByUid.get(uid.toUpperCase());
+    return b ? `« ${b.label} »` : uid;
+  });
+}
+
 function onEvent(raw) {
   if (!isObj(raw)) return;
-  const e = { ...raw, type: str(raw.type, 40) || 'event', message: str(raw.message, 200) };
+  const e = { ...raw, type: str(raw.type, 40) || 'event', message: labelBadges(str(raw.message, 200)) };
   const level = ['critical', 'high', 'info'].includes(e.level) ? e.level : 'info';
   const source = ['badge', 'auto', 'app'].includes(e.source) ? e.source : 'auto';
   if (source !== 'app') {             // les actions de l'appli sont déjà notées par l'API
@@ -125,7 +139,8 @@ function onEvent(raw) {
   if (level !== 'info' || EVENT_AS_ALERT.has(e.type)) {
     raiseAlert(e.type, level, e.message || e.type, level !== 'info');
   }
-  io.emit('event', { type: e.type, level, message: e.message, source, ts: new Date().toISOString() });
+  // diffusé à tous les connectés : identifiants masqués (complets dans l'historique admin)
+  io.emit('event', { type: e.type, level, message: maskUids(e.message), source, ts: new Date().toISOString() });
 }
 
 function onStatus(text) {
@@ -226,7 +241,9 @@ app.post('/api/login', (req, res) => {
   const username = String(req.body?.username || '').slice(0, 30);
   const password = String(req.body?.password || '');
   const ip = req.socket.remoteAddress || '?';
-  const keys = [`u:${username.toLowerCase()}`, `ip:${ip}`];
+  // Compteurs par (compte, machine) et par machine : un attaquant se bloque
+  // lui-même sans pouvoir verrouiller le compte des autres utilisateurs.
+  const keys = [`u:${username.toLowerCase()}|${ip}`, `ip:${ip}`];
 
   const lock = keys.map(k => guard.check(k)).find(c => c.locked);
   if (lock) {
@@ -380,7 +397,9 @@ app.get('/api/history/measurements', needLogin, (req, res) => {
 // Les événements de connexion (identifiants tapés, adresses IP) sont réservés aux administrateurs
 app.get('/api/history/actions', needLogin, (req, res) => {
   const rows = q.actions.all(...range(req));
-  res.json(req.session.user.role === 'admin' ? rows : rows.filter(a => a.source !== 'auth'));
+  if (req.session.user.role === 'admin') return res.json(rows);
+  // membres : ni journal de connexion, ni identifiant de badge (copiable sur un badge cloné)
+  res.json(rows.filter(a => a.source !== 'auth').map(a => ({ ...a, detail: maskUids(a.detail) })));
 });
 
 // --- Réglages ---

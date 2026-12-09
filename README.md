@@ -48,7 +48,7 @@ npm start
 ADMIN_PASSWORD=Maison-Cyan-2026
 ```
 
-On se connecte ensuite avec l'identifiant `admin` et ce mot de passe. La valeur est appliquée à chaque démarrage, même si le compte existe déjà : pour changer le mot de passe admin, on modifie `.env` puis on redémarre le serveur. Elle doit respecter la politique (10 caractères minimum, pas un mot de passe courant, sans « admin ») ; sinon elle est ignorée et un message l'indique. Sans `.env`, la console affiche au premier démarrage un mot de passe provisoire de 16 caractères, à remplacer dès la première connexion.
+On se connecte ensuite avec l'identifiant `admin` et ce mot de passe. Si le compte existe déjà, une **nouvelle** valeur de `.env` est appliquée une seule fois, au démarrage suivant. On peut donc changer le mot de passe admin soit dans l'application (Réglages > Mon compte, conservé aux redémarrages), soit en mettant une nouvelle valeur dans `.env` puis en redémarrant (utile si on l'a oublié). Elle doit respecter la politique (10 caractères minimum, pas un mot de passe courant, sans « admin ») ; sinon elle est ignorée et un message l'indique. Sans `.env`, la console affiche au premier démarrage un mot de passe provisoire de 16 caractères, à remplacer dès la première connexion.
 
 Au premier démarrage, la console affiche aussi les deux lignes **`MQTT_USER` / `MQTT_PASS`** à recopier dans `firmware/smarthome_esp32/config.h` (voir § 3). Elles restent consultables dans `server/secrets.json` (clé `mqttDevicePassword`).
 
@@ -63,7 +63,7 @@ Options, à mettre dans `server/.env` ou dans le terminal (le terminal est prior
 | Variable | Rôle |
 | --- | --- |
 | `PORT`, `MQTT_PORT` | ports HTTP (3000) et MQTT (1883) |
-| `ADMIN_PASSWORD` | mot de passe du compte `admin`, appliqué à chaque démarrage |
+| `ADMIN_PASSWORD` | mot de passe du compte `admin` ; toute nouvelle valeur est appliquée une fois au démarrage |
 | `ENV_FILE` | autre emplacement que `server/.env` |
 | `SESSION_SECRET`, `MQTT_DEVICE_PASSWORD`, `MQTT_SIMULATOR_PASSWORD` | remplacent les valeurs de `secrets.json` |
 | `SECRETS_FILE`, `DB_FILE` | emplacement du fichier de secrets et de la base |

@@ -64,6 +64,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   sess TEXT NOT NULL,
   expires INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS app_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `);
 
 // Migration des bases créées avant l'ajout de must_change
@@ -79,6 +83,11 @@ export const DEFAULT_SETTINGS = {
 };
 const insSetting = db.prepare('INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)');
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, JSON.stringify(v));
+
+// Données internes du serveur, jamais exposées par l'API (contrairement à settings)
+const getMeta = db.prepare('SELECT value FROM app_meta WHERE key = ?');
+const setMeta = db.prepare(
+  'INSERT INTO app_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
 
 // Compte administrateur au premier démarrage.
 // Mot de passe aléatoire de 16 caractères, à changer obligatoirement à la
@@ -96,21 +105,29 @@ if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n === 0) {
   if (weak) console.log(` ADMIN_PASSWORD ne respecte pas la politique (${weak}).`);
   if (mustChange) console.log(' Il faudra le changer à la première connexion.');
   console.log('==================================================');
+  if (given) setMeta.run('admin_env_hash', hashPassword(given));
 } else if (process.env.ADMIN_PASSWORD) {
-  // Le compte existe déjà : ADMIN_PASSWORD (server/.env) fait foi pour « admin ».
-  // Qui peut modifier .env a déjà accès aux fichiers du serveur (donc à la base) :
-  // ce n'est pas une porte dérobée réseau.
+  // Le compte existe déjà. Une NOUVELLE valeur de ADMIN_PASSWORD (server/.env) est
+  // appliquée une seule fois : un mot de passe changé ensuite dans l'application
+  // n'est pas écrasé au redémarrage. Qui peut modifier .env a déjà accès aux
+  // fichiers du serveur (donc à la base) : ce n'est pas une porte dérobée réseau.
   const given = process.env.ADMIN_PASSWORD;
   const admin = db.prepare("SELECT id, password_hash FROM users WHERE username = 'admin'").get();
+  const applied = getMeta.get('admin_env_hash')?.value;      // empreinte bcrypt de la dernière valeur appliquée
   const weak = checkPassword(given, 'admin');
-  if (admin && weak) {
+  if (!admin || (applied && verifyPassword(given, applied))) {
+    // rien à faire : pas de compte « admin », ou valeur déjà appliquée
+  } else if (weak) {
     console.log(` ADMIN_PASSWORD ignoré : il ne respecte pas la politique (${weak}).`);
-  } else if (admin && !verifyPassword(given, admin.password_hash)) {
-    db.prepare('UPDATE users SET password_hash = ?, must_change = 0 WHERE id = ?').run(hashPassword(given), admin.id);
-    db.prepare("DELETE FROM sessions WHERE json_extract(sess, '$.user.id') = ?").run(admin.id);
-    db.prepare('INSERT INTO actions(actor, action, detail, source) VALUES (?, ?, ?, ?)')
-      .run('serveur', 'admin_password_env', 'mot de passe admin aligné sur ADMIN_PASSWORD', 'auth');
-    console.log(' Mot de passe du compte admin aligné sur ADMIN_PASSWORD (.env).');
+  } else {
+    if (!verifyPassword(given, admin.password_hash)) {
+      db.prepare('UPDATE users SET password_hash = ?, must_change = 0 WHERE id = ?').run(hashPassword(given), admin.id);
+      db.prepare("DELETE FROM sessions WHERE json_extract(sess, '$.user.id') = ?").run(admin.id);
+      db.prepare('INSERT INTO actions(actor, action, detail, source) VALUES (?, ?, ?, ?)')
+        .run('serveur', 'admin_password_env', 'mot de passe admin aligné sur ADMIN_PASSWORD', 'auth');
+      console.log(' Mot de passe du compte admin aligné sur ADMIN_PASSWORD (.env).');
+    }
+    setMeta.run('admin_env_hash', hashPassword(given));
   }
 }
 
@@ -149,6 +166,7 @@ export const q = {
 
   badges: db.prepare('SELECT * FROM badges ORDER BY created_at'),
   activeBadges: db.prepare('SELECT uid FROM badges WHERE active = 1'),
+  badgeByUid: db.prepare('SELECT uid, label FROM badges WHERE uid = ?'),
   addBadge: db.prepare('INSERT INTO badges(uid, label) VALUES (?, ?)'),
   setBadgeActive: db.prepare('UPDATE badges SET active = ? WHERE uid = ?'),
   delBadge: db.prepare('DELETE FROM badges WHERE uid = ?'),

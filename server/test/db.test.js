@@ -80,6 +80,27 @@ test('ADMIN_PASSWORD (.env) réaligne le mot de passe d\'un admin existant', () 
   assert.doesNotMatch(bootDb(dbFile, { ADMIN_PASSWORD: 'Maison-Cyan-2026' }), /aligné/);
 });
 
+test('ADMIN_PASSWORD appliqué une seule fois : un changement fait dans l\'application est conservé', () => {
+  const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sh-db-')), 'once.db');
+  bootDb(dbFile, { ADMIN_PASSWORD: 'Maison-Cyan-2026' });
+  // l'admin change son mot de passe depuis l'application
+  let db = new Database(dbFile);
+  db.prepare("UPDATE users SET password_hash = ? WHERE username = 'admin'").run(bcrypt.hashSync('Choisi-Dans-App-7', 4));
+  db.close();
+  // redémarrage avec le même .env : rien n'est écrasé
+  assert.doesNotMatch(bootDb(dbFile, { ADMIN_PASSWORD: 'Maison-Cyan-2026' }), /aligné/);
+  db = new Database(dbFile);
+  assert.ok(bcrypt.compareSync('Choisi-Dans-App-7', db.prepare('SELECT password_hash FROM users').get().password_hash));
+  db.close();
+  // nouvelle valeur dans .env : appliquée
+  assert.match(bootDb(dbFile, { ADMIN_PASSWORD: 'Nouveau-Portail-42' }), /aligné/);
+  db = new Database(dbFile);
+  assert.ok(bcrypt.compareSync('Nouveau-Portail-42', db.prepare('SELECT password_hash FROM users').get().password_hash));
+  // l'empreinte mémorisée n'est pas dans les réglages exposés par l'API
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM settings WHERE key LIKE '%admin%'").get().n, 0);
+  db.close();
+});
+
 test('ADMIN_PASSWORD trop faible : un admin existant n\'est pas modifié', () => {
   const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sh-db-')), 'nosync.db');
   bootDb(dbFile, { ADMIN_PASSWORD: 'Vert-Cyan-2026' });

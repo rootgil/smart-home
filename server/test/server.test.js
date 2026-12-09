@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import http from 'node:http';
 import { spawn } from 'node:child_process';
 import mqtt from 'mqtt';
 
@@ -173,6 +174,45 @@ test('session conservée après redémarrage du serveur', async () => {
   await start();
   const res = await fetch(`${base}/api/me`, { headers: { Cookie: cookie } });
   assert.equal(res.status, 200);
+});
+
+test('badges : un membre ne voit jamais l\'identifiant d\'un badge enregistré', async () => {
+  const admin = cookieOf(await login('admin', PASSWORD));
+  const UID = 'A1:B2:C3:D4';
+  await fetch(`${base}/api/badges`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: admin },
+    body: JSON.stringify({ uid: UID, label: 'Clé de Paul' }),
+  });
+  const secrets = JSON.parse(fs.readFileSync(path.join(tmp, 'secrets.json'), 'utf8'));
+  const dev = mqtt.connect(`mqtt://localhost:${MQTT_PORT}`, { username: 'esp32', password: secrets.mqttDevicePassword, reconnectPeriod: 0 });
+  await new Promise((res, rej) => { dev.on('connect', res); dev.on('error', rej); });
+  await dev.publishAsync('smarthome/event', JSON.stringify(
+    { type: 'access_granted', level: 'info', message: `Accès accordé au badge ${UID}`, source: 'badge' }));
+  await new Promise(r => setTimeout(r, 300));
+  dev.end(true);
+
+  const get = cookie => fetch(`${base}/api/history/actions`, { headers: { Cookie: cookie } }).then(r => r.json());
+  const adminRows = await get(admin);
+  assert.ok(adminRows.some(a => a.detail === 'Accès accordé au badge « Clé de Paul »'));
+  const member = cookieOf(await login('lea', 'Potager-Vert-88'));
+  const memberRows = await get(member);
+  assert.ok(memberRows.some(a => /badge/i.test(a.detail)));
+  assert.equal(memberRows.some(a => a.detail?.includes(UID)), false);
+});
+
+test('force brute : un attaquant ne peut pas bloquer le compte depuis une autre machine', async () => {
+  // source différente : 127.0.0.2 attaque, 127.0.0.3 est l'utilisateur légitime
+  const loginFrom = (localAddress, username, password) => new Promise((resolve, reject) => {
+    const body = JSON.stringify({ username, password });
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: '/api/login', method: 'POST', localAddress,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } },
+      res => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject);
+    req.end(body);
+  });
+  for (let i = 0; i < 5; i++) assert.equal(await loginFrom('127.0.0.2', 'admin', 'mauvais-' + i), 401);
+  assert.equal(await loginFrom('127.0.0.2', 'admin', PASSWORD), 429);   // l'attaquant est bloqué
+  assert.equal(await loginFrom('127.0.0.3', 'admin', PASSWORD), 200);   // le vrai admin passe
 });
 
 test('force brute : 6e essai verrouillé (429 + Retry-After)', async () => {
