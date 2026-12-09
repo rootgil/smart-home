@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07090d">
+  <meta name="color-scheme" content="dark light">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="SmartHome">
+  <meta name="referrer" content="same-origin">
+  <title>SmartHome</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/vendor/fonts/space-grotesk/space-grotesk-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+
+  <!-- ================= Connexion ================= -->
+  <section id="login" class="login hidden" aria-labelledby="loginTitle">
+    <svg class="login-deco" viewBox="0 0 200 200" aria-hidden="true">
+      <path d="M100 8 180 54v92l-80 46-80-46V54Z" fill="none" stroke="currentColor" stroke-width=".6"/>
+      <path d="M100 34 158 67v66l-58 33-58-33V67Z" fill="none" stroke="currentColor" stroke-width=".4"/>
+    </svg>
+    <form id="loginForm" class="login-card" novalidate>
+      <div class="login-brand">
+        <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>
+        <div>
+          <div class="wordmark">SMARTHOME</div>
+          <div class="label">Maison connectée</div>
+        </div>
+      </div>
+      <h1 id="loginTitle">Connexion</h1>
+      <label class="field"><span>Identifiant</span>
+        <span class="input"><i data-icon="user"></i><input name="username" autocomplete="username" required maxlength="30" autocapitalize="none" spellcheck="false"></span>
+      </label>
+      <label class="field"><span>Mot de passe</span>
+        <span class="input"><i data-icon="lock"></i><input name="password" type="password" autocomplete="current-password" required maxlength="128">
+          <button type="button" class="reveal" aria-label="Afficher le mot de passe"><i data-icon="eye"></i></button></span>
+      </label>
+      <p id="loginMsg" class="login-msg" role="alert"></p>
+      <button class="btn primary block" type="submit" id="loginBtn">Se connecter</button>
+      <div class="login-foot"><span class="mono">ESP32 · MQTT · SQLITE</span><span class="mono">v2.0</span></div>
+    </form>
+  </section>
+
+  <!-- ================= Application ================= -->
+  <div id="app" class="shell hidden">
+
+    <aside class="sidebar" aria-label="Navigation principale">
+      <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>SMARTHOME</div>
+      <nav>
+        <button class="nav-item" data-tab="dash"><i data-icon="home"></i><span>Accueil</span></button>
+        <button class="nav-item" data-tab="alerts"><i data-icon="bell"></i><span>Alarmes</span><b class="count hidden" data-alert-count>0</b></button>
+        <button class="nav-item" data-tab="history"><i data-icon="chart"></i><span>Historique</span></button>
+        <button class="nav-item" data-tab="settings"><i data-icon="cog"></i><span>Réglages</span></button>
+      </nav>
+      <div class="side-foot">
+        <div class="who"><div class="avatar" data-avatar>?</div>
+          <div><div class="who-name" data-username>–</div><div class="who-role" data-role>–</div></div></div>
+        <div class="side-actions">
+          <button class="btn sm" data-theme-toggle title="Changer de thème"><i data-icon="contrast" class="sm"></i>Thème</button>
+          <button class="btn sm" data-logout title="Se déconnecter"><i data-icon="logout" class="sm"></i>Quitter</button>
+        </div>
+      </div>
+    </aside>
+
+    <header class="topbar">
+      <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>SMARTHOME</div>
+      <div class="rhs">
+        <span class="chip" data-online-chip><span class="dot"></span><span>–</span></span>
+        <button class="btn sm icon-only ghost" data-theme-toggle aria-label="Changer de thème"><i data-icon="contrast"></i></button>
+        <button class="btn sm icon-only ghost" data-logout aria-label="Se déconnecter"><i data-icon="logout"></i></button>
+      </div>
+    </header>
+
+    <main class="main" id="main">
+
+      <!-- ---------- Accueil ---------- -->
+      <section id="view-dash" class="view" aria-label="Accueil">
+        <div class="page-head">
+          <div><div class="label mono" data-now>–</div><h1 data-greeting>Bonjour</h1></div>
+          <span class="chip" data-online-chip><span class="dot"></span><span>–</span></span>
+        </div>
+
+        <div id="alarmStrip" class="strip bad hidden" role="alert">
+          <i data-icon="siren"></i><div class="grow" data-alarm-text></div>
+          <button class="btn sm danger" data-goto="alerts">Voir</button>
+        </div>
+        <div id="serverStrip" class="strip bad hidden" role="alert">
+          <i data-icon="wifiOff"></i><div class="grow"><b>Connexion au serveur perdue.</b> Reconnexion en cours… Les valeurs affichées peuvent être anciennes.</div>
+        </div>
+        <div id="offlineStrip" class="strip warn hidden">
+          <i data-icon="wifiOff"></i><div class="grow"><b>La maison est hors ligne.</b> Les commandes sont désactivées jusqu'au retour de la carte ESP32.</div>
+        </div>
+
+        <div class="kpis">
+          <div class="kpi" data-kpi="temp"><div class="label"><i data-icon="therm"></i>Température</div>
+            <div class="val"><span data-v>–</span><small>°C</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
+          <div class="kpi" data-kpi="hum"><div class="label"><i data-icon="drop"></i>Humidité</div>
+            <div class="val"><span data-v>–</span><small>%</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
+          <div class="kpi" data-kpi="light"><div class="label"><i data-icon="sun"></i>Lumière</div>
+            <div class="val"><span data-v>–</span><small>%</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
+          <div class="kpi" data-kpi="gas"><div class="label"><i data-icon="gas"></i>Gaz</div>
+            <div class="val"><span data-v>–</span><small>/4095</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
+          <div class="kpi" data-kpi="soil"><div class="label"><i data-icon="sprout"></i>Sol</div>
+            <div class="val"><span data-v>–</span><small>%</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
+          <div class="kpi" data-kpi="bin"><div class="label"><i data-icon="bin"></i>Poubelle</div>
+            <div class="val"><span data-v>–</span><small>%</small></div><div class="sub" data-sub></div><div class="meter"><i></i></div></div>
+        </div>
+
+        <div class="scenes" role="group" aria-label="Scénarios">
+          <button class="scene" data-scenario="away" aria-pressed="false"><span class="ico"><i data-icon="away"></i></span>
+            <div><b>Absent</b><span>Tout éteint, alarme armée</span></div></button>
+          <button class="scene" data-scenario="night" aria-pressed="false"><span class="ico"><i data-icon="moon"></i></span>
+            <div><b>Nuit</b><span>Extérieur allumé, alarme armée</span></div></button>
+          <button class="scene" data-scenario="home" aria-pressed="false"><span class="ico"><i data-icon="home"></i></span>
+            <div><b>Retour</b><span>Alarme désarmée, automatismes</span></div></button>
+        </div>
+
+        <div class="cards">
+          <div class="card" data-ctl>
+            <div class="card-head"><div class="label"><i data-icon="bulb"></i>Éclairage intérieur</div>
+              <div class="seg" data-mode="lights"><button data-m="auto">Auto</button><button data-m="manual">Manuel</button></div></div>
+            <div class="row"><div class="lhs" data-lhs="lamp_salon"><i data-icon="bulb"></i><span class="name">Salon</span></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Lampe salon" data-set="lamp_salon"></button></div>
+            <div class="row"><div class="lhs" data-lhs="lamp_cuisine"><i data-icon="bulb"></i><span class="name">Cuisine</span></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Lampe cuisine" data-set="lamp_cuisine"></button></div>
+            <div class="row"><div class="lhs" data-lhs="lamp_chambre"><i data-icon="bulb"></i><span class="name">Chambre</span></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Lampe chambre" data-set="lamp_chambre"></button></div>
+          </div>
+
+          <div class="card" data-ctl>
+            <div class="card-head"><div class="label"><i data-icon="gate"></i>Extérieur et portail</div>
+              <div class="seg" data-mode="ext"><button data-m="auto">Auto</button><button data-m="manual">Manuel</button></div></div>
+            <div class="row"><div class="lhs" data-lhs="lamp_ext"><i data-icon="sun"></i><span class="name">Éclairage de la cour</span></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Éclairage extérieur" data-set="lamp_ext"></button></div>
+            <div class="row"><div class="lhs"><i data-icon="gate"></i><div><div class="name">Portail</div><div class="hint" data-gate-state>–</div></div></div>
+              <div class="rhs"><button class="btn sm" data-gate="open">Ouvrir</button><button class="btn sm" data-gate="close">Fermer</button></div></div>
+          </div>
+
+          <div class="card" data-ctl>
+            <div class="card-head"><div class="label"><i data-icon="fan"></i>Climat</div>
+              <div class="seg" data-mode="fan"><button data-m="auto">Auto</button><button data-m="manual">Manuel</button></div></div>
+            <div class="row"><div class="lhs" data-lhs="fan"><i data-icon="fan"></i><span class="name">Ventilateur</span></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Ventilateur" data-set="fan"></button></div>
+            <p class="card-note"><i data-icon="info" class="sm"></i><span data-fan-info></span></p>
+          </div>
+
+          <div class="card" data-ctl>
+            <div class="card-head"><div class="label"><i data-icon="sprout"></i>Arrosage du jardin</div>
+              <div class="seg" data-mode="water"><button data-m="auto">Auto</button><button data-m="manual">Manuel</button></div></div>
+            <div class="row"><div class="lhs" data-lhs="water_pump"><i data-icon="pump"></i><span class="name">Pompe d'arrosage</span></div>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Pompe d'arrosage" data-set="water_pump"></button></div>
+            <div class="row"><div class="lhs"><i data-icon="clock"></i><span class="hint" data-water-info></span></div>
+              <button class="btn sm" data-water-now><i data-icon="play" class="sm"></i>Arroser</button></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div class="label"><i data-icon="shield"></i>Sécurité</div><span class="chip" data-armed>–</span></div>
+            <div class="row"><div class="lhs"><i data-icon="flame"></i><span class="name">Incendie</span></div><span class="chip" data-alarm="fire">–</span></div>
+            <div class="row"><div class="lhs"><i data-icon="gas"></i><span class="name">Gaz</span></div><span class="chip" data-alarm="gas">–</span></div>
+            <div class="row"><div class="lhs"><i data-icon="siren"></i><span class="name">Intrusion</span></div><span class="chip" data-alarm="intrusion">–</span></div>
+            <div class="row"><div class="lhs"><i data-icon="pump"></i><span class="name">Pompe d'extinction</span></div><span class="chip" data-fire-pump>–</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- Alarmes ---------- -->
+      <section id="view-alerts" class="view hidden" aria-label="Alarmes">
+        <div class="page-head">
+          <div><div class="label">Sécurité</div><h1>Alarmes et notifications</h1></div>
+          <div class="seg" id="alertFilter">
+            <button data-f="all" aria-pressed="true">Toutes</button><button data-f="new">Nouvelles</button><button data-f="open">En cours</button><button data-f="resolved">Résolues</button>
+          </div>
+        </div>
+        <div class="card"><div class="list" id="alertList"></div></div>
+      </section>
+
+      <!-- ---------- Historique ---------- -->
+      <section id="view-history" class="view hidden" aria-label="Historique">
+        <div class="page-head"><div><div class="label">Données</div><h1>Historique</h1></div></div>
+        <div class="toolbar">
+          <div class="seg" id="metricSeg"></div>
+          <div class="group">
+            <div class="seg" id="periodSeg">
+              <button data-p="1h">1 h</button><button data-p="24h" aria-pressed="true">24 h</button><button data-p="7d">7 j</button><button data-p="custom">Dates</button>
+            </div>
+            <div class="dates hidden" id="customDates">
+              <span class="input"><input type="date" id="hFrom" aria-label="Du"></span>
+              <span class="input"><input type="date" id="hTo" aria-label="Au"></span>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="stats" id="stats"></div>
+          <div class="card-head"><div class="legend" id="legend"></div><span class="label mono" id="pointsInfo"></span></div>
+          <div class="chart-box"><canvas id="chart" aria-label="Graphe de l'historique" role="img"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div class="label"><i data-icon="list"></i>Journal des actions</div><span class="label mono" id="actionsInfo"></span></div>
+          <div class="list" id="actionList"></div>
+        </div>
+      </section>
+
+      <!-- ---------- Réglages ---------- -->
+      <section id="view-settings" class="view hidden" aria-label="Réglages">
+        <div class="page-head"><div><div class="label">Configuration</div><h1>Réglages</h1></div></div>
+        <div class="settings-grid">
+          <div class="stack">
+            <form class="card admin-only" id="settingsForm" novalidate>
+              <h2 class="section-title"><i data-icon="sliders"></i>Seuils et programmation</h2>
+              <p class="desc">Envoyés immédiatement à la maison. Les mêmes valeurs servent aux automatismes de l'ESP32.</p>
+              <div class="form-grid">
+                <label class="field"><span>Ventilateur en marche à</span><span class="input"><input type="number" step="0.5" name="tempOn"><span class="unit">°C</span></span></label>
+                <label class="field"><span>Ventilateur arrêté à</span><span class="input"><input type="number" step="0.5" name="tempOff"><span class="unit">°C</span></span></label>
+                <label class="field"><span>Nuit sous une luminosité de</span><span class="input"><input type="number" name="lightDark"><span class="unit">%</span></span></label>
+                <label class="field"><span>Alarme gaz au-dessus de</span><span class="input"><input type="number" name="gasLimit"><span class="unit">/4095</span></span></label>
+                <label class="field"><span>Poubelle pleine à</span><span class="input"><input type="number" name="binFull"><span class="unit">%</span></span></label>
+                <label class="field"><span>Hauteur du bac</span><span class="input"><input type="number" step="0.5" name="binDepth"><span class="unit">cm</span></span></label>
+                <label class="field"><span>Sol sec sous</span><span class="input"><input type="number" name="soilDry"><span class="unit">%</span></span></label>
+                <label class="field"><span>Humidité visée par l'arrosage</span><span class="input"><input type="number" name="soilTarget"><span class="unit">%</span></span></label>
+                <label class="field"><span>Heure d'arrosage</span><span class="input"><input type="number" min="0" max="23" name="waterHour"><span class="unit">h</span></span></label>
+                <label class="field"><span>Minute</span><span class="input"><input type="number" min="0" max="59" name="waterMin"><span class="unit">min</span></span></label>
+              </div>
+              <div class="form-actions"><button class="btn primary" type="submit"><i data-icon="check" class="sm"></i>Enregistrer et envoyer</button></div>
+            </form>
+
+            <div class="card">
+              <h2 class="section-title"><i data-icon="user"></i>Mon compte</h2>
+              <p class="desc">Connecté en tant que <b data-username>–</b> (<span data-role>–</span>).</p>
+              <div class="row"><div class="lhs"><i data-icon="key"></i><div><div class="name">Mot de passe</div><div class="hint">10 caractères minimum. Les autres appareils seront déconnectés.</div></div></div>
+                <button class="btn sm" id="changeMyPwd">Modifier</button></div>
+              <div class="row"><div class="lhs"><i data-icon="contrast"></i><div><div class="name">Thème</div><div class="hint">Mémorisé sur cet appareil</div></div></div>
+                <div class="seg" id="themeSeg"><button data-theme-v="dark">Sombre</button><button data-theme-v="light">Clair</button></div></div>
+            </div>
+          </div>
+
+          <div class="stack admin-only">
+            <div class="card">
+              <h2 class="section-title"><i data-icon="tag"></i>Badges RFID autorisés</h2>
+              <p class="desc">L'identifiant s'affiche dans le moniteur série (sketch de test, menu 8).</p>
+              <form id="badgeForm" class="inline-form" novalidate>
+                <label class="field"><span>Identifiant</span><span class="input"><input name="uid" placeholder="A1:B2:C3:D4" class="mono" required maxlength="29" autocapitalize="characters" spellcheck="false"></span></label>
+                <label class="field"><span>Nom</span><span class="input"><input name="label" placeholder="Ex. Papa" required maxlength="40"></span></label>
+                <button class="btn primary" type="submit"><i data-icon="plus" class="sm"></i>Ajouter</button>
+              </form>
+              <div class="list" id="badgeList"></div>
+            </div>
+            <div class="card">
+              <h2 class="section-title"><i data-icon="users"></i>Comptes</h2>
+              <form id="userForm" class="inline-form" novalidate>
+                <label class="field"><span>Identifiant</span><span class="input"><input name="username" required maxlength="30" autocapitalize="none" spellcheck="false" autocomplete="off"></span></label>
+                <label class="field"><span>Mot de passe</span><span class="input"><input name="password" type="password" required maxlength="128" autocomplete="new-password"></span></label>
+                <label class="field"><span>Rôle</span><span class="input"><select name="role"><option value="family">Membre</option><option value="admin">Admin</option></select></span></label>
+                <button class="btn primary" type="submit"><i data-icon="plus" class="sm"></i>Créer</button>
+              </form>
+              <div class="list" id="userList"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="Navigation">
+      <button class="tab" data-tab="dash"><i data-icon="home"></i>Accueil</button>
+      <button class="tab" data-tab="alerts"><i data-icon="bell"></i>Alarmes<b class="count hidden" data-alert-count>0</b></button>
+      <button class="tab" data-tab="history"><i data-icon="chart"></i>Données</button>
+      <button class="tab" data-tab="settings"><i data-icon="cog"></i>Réglages</button>
+    </nav>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/vendor/chart.umd.min.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+node_modules/
+smarthome.db*
+secrets.json
+certs/
+.env

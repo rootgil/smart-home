@@ -1,0 +1,17 @@
+# Dépendances
+node_modules/
+
+# Secrets et données locales (jamais publiés, voir SECURITY.md)
+.env
+secrets.json
+*.db
+*.db-shm
+*.db-wal
+certs/
+
+# Outils / système
+.superpowers/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

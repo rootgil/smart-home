@@ -1,0 +1,15 @@
+{
+  "name": "SmartHome",
+  "short_name": "SmartHome",
+  "description": "Pilotage et sécurité de la maison connectée",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07090d",
+  "theme_color": "#07090d",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

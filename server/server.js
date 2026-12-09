@@ -1,0 +1,514 @@
+// =====================================================================
+//  SmartHome - serveur : broker MQTT + API + application web
+//  Démarrage : npm install puis npm start
+//  Application : http://localhost:3000   Broker MQTT : port 1883
+//  Mesures de sécurité : voir SECURITY.md à la racine du projet.
+// =====================================================================
+import './security/loadEnv.js';   // server/.env, avant tout le reste
+import fs from 'node:fs';
+import net from 'node:net';
+import http from 'node:http';
+import https from 'node:https';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import session from 'express-session';
+import { Server as SocketServer } from 'socket.io';
+import { Aedes } from 'aedes';
+import db, { q, getSettings, DEFAULT_SETTINGS } from './db.js';
+import { loadSecrets } from './security/secrets.js';
+import { checkPassword, hashPassword, verifyPassword } from './security/passwords.js';
+import { createLoginGuard } from './security/loginGuard.js';
+import { setupMqttSecurity, sanitizeTelemetry } from './security/mqttAuth.js';
+import { securityHeaders, requireSameOrigin, sameOrigin, SqliteSessionStore } from './security/http.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const HTTP_PORT = Number(process.env.PORT || 3000);
+const MQTT_PORT = Number(process.env.MQTT_PORT || 1883);
+
+// ---------------------------------------------------------------------
+// Secrets (générés au premier démarrage, voir security/secrets.js)
+// ---------------------------------------------------------------------
+const secrets = loadSecrets(process.env.SECRETS_FILE || path.join(here, 'secrets.json'));
+if (secrets.created) {
+  console.log('==================================================');
+  console.log(' Secrets générés dans server/secrets.json.');
+  console.log(' À recopier dans firmware/smarthome_esp32/config.h :');
+  console.log(`   #define MQTT_USER "${secrets.mqtt.device.username}"`);
+  console.log(`   #define MQTT_PASS "${secrets.mqtt.device.password}"`);
+  console.log('==================================================');
+}
+
+// HTTPS optionnel : actif seulement si un certificat est fourni
+const certDir = path.join(here, 'certs');
+const tls = fs.existsSync(path.join(certDir, 'key.pem')) && fs.existsSync(path.join(certDir, 'cert.pem'))
+  ? { key: fs.readFileSync(path.join(certDir, 'key.pem')), cert: fs.readFileSync(path.join(certDir, 'cert.pem')) }
+  : null;
+
+const T = {
+  telemetry: 'smarthome/telemetry',
+  state: 'smarthome/state',
+  event: 'smarthome/event',
+  cmd: 'smarthome/cmd',
+  config: 'smarthome/config',
+  status: 'smarthome/status',
+};
+
+// État en mémoire (dernières valeurs reçues de la maison)
+const live = { telemetry: null, state: null, online: false, lastSeen: null };
+
+// ---------------------------------------------------------------------
+// Broker MQTT (authentifié, droits par compte)
+// ---------------------------------------------------------------------
+const broker = await Aedes.createBroker();
+setupMqttSecurity(broker, secrets, msg => console.warn(msg));
+net.createServer(broker.handle).listen(MQTT_PORT, () =>
+  console.log(`Broker MQTT en écoute sur le port ${MQTT_PORT} (authentification obligatoire)`));
+
+function mqttPublish(topic, obj, retain = false) {
+  broker.publish({ topic, payload: Buffer.from(JSON.stringify(obj)), qos: 1, retain }, () => {});
+}
+
+function publishConfig() {
+  const cfg = getSettings();
+  cfg.badges = q.activeBadges.all().map(b => b.uid);
+  mqttPublish(T.config, cfg, true);   // conservé : la carte le reçoit à chaque connexion
+}
+
+broker.on('client', c => console.log(`[MQTT] client connecté : ${c.id} (${c.shUser})`));
+broker.on('clientDisconnect', c => console.log(`[MQTT] client parti : ${c.id}`));
+
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+broker.on('publish', (packet, client) => {
+  if (!client) return;                // nos propres publications
+  const text = packet.payload.toString();
+  try {
+    switch (packet.topic) {
+      case T.telemetry: onTelemetry(JSON.parse(text)); break;
+      case T.state:     onState(JSON.parse(text)); break;
+      case T.event:     onEvent(JSON.parse(text)); break;
+      case T.status:    onStatus(text); break;
+    }
+  } catch (e) {
+    console.warn(`[MQTT] message illisible sur ${packet.topic} : ${e.message}`);
+  }
+});
+
+function onTelemetry(m) {
+  const clean = sanitizeTelemetry(m);   // uniquement des nombres finis
+  live.telemetry = { ...clean, ts: new Date().toISOString() };
+  live.lastSeen = Date.now();
+  if (!live.online) onStatus('online');
+  q.addMeasurement.run(clean);
+  io.emit('telemetry', live.telemetry);
+}
+
+function onState(s) {
+  if (!isObj(s)) return;
+  live.state = s;
+  for (const [k, v] of Object.entries(s)) q.setActuator.run(k.slice(0, 40), JSON.stringify(v));
+  io.emit('state', s);
+}
+
+const EVENT_AS_ALERT = new Set(['bin_full', 'water_skip']);
+
+function onEvent(raw) {
+  if (!isObj(raw)) return;
+  const e = { ...raw, type: str(raw.type, 40) || 'event', message: str(raw.message, 200) };
+  const level = ['critical', 'high', 'info'].includes(e.level) ? e.level : 'info';
+  const source = ['badge', 'auto', 'app'].includes(e.source) ? e.source : 'auto';
+  if (source !== 'app') {             // les actions de l'appli sont déjà notées par l'API
+    q.addAction.run(source === 'badge' ? 'Badge' : 'Maison', e.type, e.message, source);
+  }
+  if (level !== 'info' || EVENT_AS_ALERT.has(e.type)) {
+    raiseAlert(e.type, level, e.message || e.type, level !== 'info');
+  }
+  io.emit('event', { type: e.type, level, message: e.message, source, ts: new Date().toISOString() });
+}
+
+function onStatus(text) {
+  const online = text.trim() === 'online';
+  if (online === live.online) return;
+  live.online = online;
+  console.log(`[MAISON] carte ${online ? 'en ligne' : 'hors ligne'}`);
+  if (!online) raiseAlert('offline', 'high', 'La carte ESP32 ne répond plus', true);
+  io.emit('status', { online });
+}
+
+function raiseAlert(type, level, message, telegram) {
+  const r = q.addAlert.run(type, level, message);
+  const alert = q.alertById.get(r.lastInsertRowid);
+  io.emit('alert', alert);
+  if (telegram) notifyTelegram(alert);
+  return alert;
+}
+
+// Carte silencieuse plus de 20 s = hors ligne (en plus du testament MQTT)
+setInterval(() => {
+  if (live.online && live.lastSeen && Date.now() - live.lastSeen > 20000) onStatus('offline');
+}, 5000);
+
+publishConfig();
+
+// ---------------------------------------------------------------------
+// Notifications Telegram (optionnelles)
+// ---------------------------------------------------------------------
+async function notifyTelegram(alert) {
+  const token = process.env.TELEGRAM_TOKEN, chat = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chat) return;
+  const icon = alert.level === 'critical' ? '🚨' : '⚠️';
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chat, text: `${icon} SmartHome : ${alert.message}` }),
+    });
+  } catch (e) {
+    console.warn('[TELEGRAM] envoi impossible :', e.message);
+  }
+}
+
+// ---------------------------------------------------------------------
+// Application web + API
+// ---------------------------------------------------------------------
+const app = express();
+app.disable('x-powered-by');
+app.use(securityHeaders({ https: !!tls }));
+
+const sessionStore = new SqliteSessionStore(db);
+const sessionMiddleware = session({
+  name: 'sh.sid',
+  secret: secrets.sessionSecret,          // persistant : les sessions survivent au redémarrage
+  store: sessionStore,
+  resave: false,
+  saveUninitialized: false,
+  rolling: true,                          // expiration repoussée à chaque requête (inactivité)
+  cookie: { httpOnly: true, sameSite: 'strict', secure: !!tls, maxAge: 12 * 3600 * 1000 },
+});
+app.use(express.json({ limit: '10kb' }));
+app.use(sessionMiddleware);
+app.use('/api', requireSameOrigin);
+app.use(express.static(path.join(here, 'public')));
+// Bibliothèques servies en local : l'application marche sans Internet
+app.use('/vendor', express.static(path.join(here, 'node_modules/chart.js/dist')));
+app.use('/vendor/fonts/space-grotesk', express.static(path.join(here, 'node_modules/@fontsource/space-grotesk/files')));
+app.use('/vendor/fonts/jetbrains-mono', express.static(path.join(here, 'node_modules/@fontsource/jetbrains-mono/files')));
+
+// Ferme les connexions temps réel d'une session (déconnexion, mot de passe changé)
+const kickSession = sid => io.in(`sess:${sid}`).disconnectSockets(true);
+const audit = (actor, action, detail, source = 'app') => q.addAction.run(actor, action, detail, source);
+
+// Routes accessibles pendant un changement de mot de passe obligatoire
+const MUST_CHANGE_ALLOWED = new Set(['/api/me', '/api/me/password', '/api/logout']);
+
+function needLogin(req, res, next) {
+  const s = req.session.user;
+  if (!s) return res.status(401).json({ error: 'Connexion requise' });
+  const u = q.userById.get(s.id);            // compte supprimé ou rôle modifié entre-temps
+  if (!u) return req.session.destroy(() => res.status(401).json({ error: 'Connexion requise' }));
+  req.session.user.role = u.role;
+  req.user = u;
+  if (u.must_change && !MUST_CHANGE_ALLOWED.has(req.baseUrl + req.path)) {
+    return res.status(403).json({ error: 'Changez d\'abord votre mot de passe', mustChange: true });
+  }
+  next();
+}
+const needAdmin = (req, res, next) =>
+  req.session.user?.role === 'admin' ? next() : res.status(403).json({ error: 'Réservé à l\'administrateur' });
+
+// --- Comptes ---
+const guard = createLoginGuard();
+const DUMMY_HASH = hashPassword('compte-inexistant');   // temps de réponse identique si l'identifiant n'existe pas
+
+app.post('/api/login', (req, res) => {
+  const username = String(req.body?.username || '').slice(0, 30);
+  const password = String(req.body?.password || '');
+  const ip = req.socket.remoteAddress || '?';
+  const keys = [`u:${username.toLowerCase()}`, `ip:${ip}`];
+
+  const lock = keys.map(k => guard.check(k)).find(c => c.locked);
+  if (lock) {
+    const secs = Math.ceil(lock.retryInMs / 1000);
+    res.set('Retry-After', String(secs));
+    return res.status(429).json({ error: `Trop d'essais. Réessayez dans ${secs} s.`, retryIn: secs });
+  }
+
+  const u = q.userByName.get(username);
+  const ok = verifyPassword(password, u ? u.password_hash : DUMMY_HASH) && !!u;
+  if (!ok) {
+    const results = keys.map(k => guard.fail(k));
+    audit(username || '?', 'login_failed', `Échec de connexion depuis ${ip}`, 'auth');
+    if (results.some(r => r.locked)) {
+      raiseAlert('auth_lock', 'high', `Connexion bloquée après 5 échecs (compte « ${username} », ${ip})`, true);
+    }
+    return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect' });   // message générique
+  }
+
+  keys.forEach(k => guard.success(k));
+  // nouvelle session à la connexion : empêche la fixation de session
+  req.session.regenerate(err => {
+    if (err) return res.status(500).json({ error: 'Erreur de session' });
+    req.session.user = { id: u.id, username: u.username, role: u.role };
+    audit(u.username, 'login', `Connexion depuis ${ip}`, 'auth');
+    res.json({ ...req.session.user, mustChange: !!u.must_change });
+  });
+});
+
+app.post('/api/logout', (req, res) => {
+  const sid = req.sessionID;
+  const who = req.session.user?.username;
+  req.session.destroy(() => {
+    kickSession(sid);
+    if (who) audit(who, 'logout', 'Déconnexion', 'auth');
+    res.clearCookie('sh.sid').json({ ok: true });
+  });
+});
+
+app.get('/api/me', needLogin, (req, res) =>
+  res.json({ ...req.session.user, mustChange: !!req.user.must_change }));
+
+// Changer son propre mot de passe : l'ancien est exigé
+app.put('/api/me/password', needLogin, (req, res) => {
+  const full = q.userAuthById.get(req.user.id);
+  if (!verifyPassword(req.body?.current, full.password_hash)) {
+    return res.status(400).json({ error: 'Mot de passe actuel incorrect' });
+  }
+  const password = String(req.body?.password || '');
+  const err = checkPassword(password, full.username);
+  if (err) return res.status(400).json({ error: err });
+  if (verifyPassword(password, full.password_hash)) return res.status(400).json({ error: 'Choisissez un mot de passe différent de l\'actuel' });
+  q.setPassword.run(hashPassword(password), full.id);
+  sessionStore.destroyUser(full.id, req.sessionID).forEach(kickSession);   // déconnecte les autres appareils
+  audit(full.username, 'password', 'Mot de passe changé', 'auth');
+  res.json({ ok: true });
+});
+
+// --- État de la maison ---
+app.get('/api/state', needLogin, (req, res) => res.json(live));
+
+// --- Commandes ---
+const LAMPS = ['lamp_salon', 'lamp_cuisine', 'lamp_chambre', 'lamp_ext'];
+const LABELS = {
+  lamp_salon: 'Lampe salon', lamp_cuisine: 'Lampe cuisine', lamp_chambre: 'Lampe chambre',
+  lamp_ext: 'Éclairage extérieur', fan: 'Ventilateur', water_pump: 'Arrosage',
+  lights: 'Éclairage intérieur', ext: 'Éclairage extérieur', water: 'Arrosage',
+};
+
+// Valide une commande et ne garde que les champs utiles à son action (liste blanche).
+// Renvoie la commande à relayer, ou null si elle est invalide.
+function buildCommand(c) {
+  switch (c.action) {
+    case 'set':
+      return [...LAMPS, 'fan', 'water_pump'].includes(c.target) && typeof c.value === 'boolean'
+        ? { action: 'set', target: c.target, value: c.value } : null;
+    case 'mode':
+      return ['lights', 'ext', 'fan', 'water'].includes(c.target) && ['auto', 'manual'].includes(c.value)
+        ? { action: 'mode', target: c.target, value: c.value } : null;
+    case 'gate':  return ['open', 'close'].includes(c.value) ? { action: 'gate', value: c.value } : null;
+    case 'water': return { action: 'water' };
+    case 'ack':   return { action: 'ack' };
+    default:      return null;
+  }
+}
+
+function describe(c) {
+  switch (c.action) {
+    case 'set':   return `${LABELS[c.target]} ${c.value ? 'allumé(e)' : 'éteint(e)'}`;
+    case 'mode':  return `${LABELS[c.target]} en mode ${c.value === 'auto' ? 'automatique' : 'manuel'}`;
+    case 'gate':  return c.value === 'open' ? 'Ouverture du portail' : 'Fermeture du portail';
+    case 'water': return 'Arrosage lancé';
+    case 'ack':   return 'Alarme intrusion acquittée';
+  }
+}
+
+app.post('/api/command', needLogin, (req, res) => {
+  const c = buildCommand(req.body || {});
+  if (!c) return res.status(400).json({ error: 'Commande invalide' });
+  if (!live.online) return res.status(503).json({ error: 'La maison est hors ligne' });
+  mqttPublish(T.cmd, { ...c, by: req.session.user.username });
+  audit(req.session.user.username, c.action, describe(c));
+  res.json({ ok: true });
+});
+
+const SCENARIOS = { away: 'Absent', night: 'Nuit', home: 'Retour' };
+app.post('/api/scenario', needLogin, (req, res) => {
+  const name = req.body?.name;
+  if (!Object.hasOwn(SCENARIOS, name)) return res.status(400).json({ error: 'Scénario inconnu' });
+  if (!live.online) return res.status(503).json({ error: 'La maison est hors ligne' });
+  mqttPublish(T.cmd, { action: 'scenario', value: name, by: req.session.user.username });
+  audit(req.session.user.username, 'scenario', `Scénario ${SCENARIOS[name]}`);
+  res.json({ ok: true });
+});
+
+// --- Alertes ---
+app.get('/api/alerts', needLogin, (req, res) => res.json(q.alerts.all()));
+app.patch('/api/alerts/:id', needLogin, (req, res) => {
+  const status = req.body?.status;
+  if (!['new', 'seen', 'resolved'].includes(status)) return res.status(400).json({ error: 'Statut invalide' });
+  const a = q.alertById.get(Number(req.params.id));
+  if (!a) return res.status(404).json({ error: 'Alerte introuvable' });
+  q.setAlertStatus.run(status, a.id);
+  if (status === 'resolved' && a.type === 'intrusion' && live.online) {
+    mqttPublish(T.cmd, { action: 'ack', by: req.session.user.username });
+  }
+  audit(req.session.user.username, 'alert', `Alerte n°${a.id} : ${status}`);
+  const updated = q.alertById.get(a.id);
+  io.emit('alert_update', updated);
+  res.json(updated);
+});
+
+// --- Historique ---
+function range(req) {
+  const today = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const day = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? req.query.from : day(today);
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(req.query.to) ? req.query.to : from;
+  // since (facultatif) : borne basse précise « AAAA-MM-JJ HH:MM », pour les périodes 1 h / 24 h
+  const since = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(req.query.since) ? `${req.query.since}:00` : null;
+  const start = since && since > `${from} 00:00:00` ? since : `${from} 00:00:00`;
+  return [start, `${to} 23:59:59`];
+}
+app.get('/api/history/measurements', needLogin, (req, res) => {
+  const rows = q.measurements.all(...range(req));
+  // au plus ~600 points pour garder une courbe lisible
+  const step = Math.max(1, Math.ceil(rows.length / 600));
+  res.json(rows.filter((_, i) => i % step === 0));
+});
+// Les événements de connexion (identifiants tapés, adresses IP) sont réservés aux administrateurs
+app.get('/api/history/actions', needLogin, (req, res) => {
+  const rows = q.actions.all(...range(req));
+  res.json(req.session.user.role === 'admin' ? rows : rows.filter(a => a.source !== 'auth'));
+});
+
+// --- Réglages ---
+const SETTING_LIMITS = {
+  tempOn: [15, 45], tempOff: [10, 44], lightDark: [0, 100], gasLimit: [100, 4095],
+  binFull: [10, 100], binDepth: [5, 200], soilTarget: [0, 100], soilDry: [0, 100],
+  waterHour: [0, 23], waterMin: [0, 59],
+};
+app.get('/api/settings', needLogin, (req, res) => res.json(getSettings()));
+app.put('/api/settings', needLogin, needAdmin, (req, res) => {
+  const body = req.body || {};
+  const next = { ...getSettings() };
+  for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
+    if (body[k] === undefined) continue;
+    const v = Number(body[k]);
+    if (!Number.isFinite(v) || v < lo || v > hi) {
+      return res.status(400).json({ error: `Valeur hors limites pour ${k} (${lo} à ${hi})` });
+    }
+    next[k] = ['waterHour', 'waterMin', 'lightDark', 'gasLimit', 'binFull', 'soilTarget', 'soilDry']
+      .includes(k) ? Math.round(v) : v;
+  }
+  if (next.tempOff >= next.tempOn) return res.status(400).json({ error: 'L\'arrêt du ventilateur doit être sous sa mise en marche' });
+  if (next.soilDry >= next.soilTarget) return res.status(400).json({ error: 'Le seuil « sol sec » doit être sous l\'humidité visée' });
+  for (const k of Object.keys(DEFAULT_SETTINGS)) q.setSetting.run(k, JSON.stringify(next[k]));
+  publishConfig();
+  audit(req.session.user.username, 'settings', 'Réglages modifiés');
+  res.json(getSettings());
+});
+
+// --- Badges RFID ---
+const UID_RE = /^[0-9A-F]{2}(:[0-9A-F]{2}){3,9}$/;
+const validUid = (req, res, next) =>
+  UID_RE.test(req.params.uid) ? next() : res.status(400).json({ error: 'Identifiant de badge invalide' });
+
+app.get('/api/badges', needLogin, needAdmin, (req, res) => res.json(q.badges.all()));
+app.post('/api/badges', needLogin, needAdmin, (req, res) => {
+  const uid = String(req.body?.uid || '').trim().toUpperCase();
+  const label = String(req.body?.label || '').trim().slice(0, 40);
+  if (!UID_RE.test(uid)) return res.status(400).json({ error: 'Identifiant au format A1:B2:C3:D4' });
+  if (!label) return res.status(400).json({ error: 'Nom du badge requis' });
+  try { q.addBadge.run(uid, label); } catch { return res.status(409).json({ error: 'Badge déjà enregistré' }); }
+  publishConfig();
+  audit(req.session.user.username, 'badge', `Badge ajouté : ${label} (${uid})`);
+  res.json(q.badges.all());
+});
+app.patch('/api/badges/:uid', needLogin, needAdmin, validUid, (req, res) => {
+  q.setBadgeActive.run(req.body?.active ? 1 : 0, req.params.uid);
+  publishConfig();
+  audit(req.session.user.username, 'badge', `Badge ${req.params.uid} ${req.body?.active ? 'réactivé' : 'révoqué'}`);
+  res.json(q.badges.all());
+});
+app.delete('/api/badges/:uid', needLogin, needAdmin, validUid, (req, res) => {
+  q.delBadge.run(req.params.uid);
+  publishConfig();
+  audit(req.session.user.username, 'badge', `Badge supprimé : ${req.params.uid}`);
+  res.json(q.badges.all());
+});
+
+// --- Utilisateurs ---
+app.get('/api/users', needLogin, needAdmin, (req, res) => res.json(q.users.all()));
+app.post('/api/users', needLogin, needAdmin, (req, res) => {
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '');
+  const role = req.body?.role === 'admin' ? 'admin' : 'family';
+  if (!/^[a-zA-Z0-9_.-]{3,30}$/.test(username)) return res.status(400).json({ error: 'Identifiant : 3 à 30 lettres ou chiffres' });
+  const err = checkPassword(password, username);
+  if (err) return res.status(400).json({ error: err });
+  try { q.addUser.run(username, hashPassword(password), role); }
+  catch { return res.status(409).json({ error: 'Identifiant déjà pris' }); }
+  audit(req.session.user.username, 'user', `Compte créé : ${username} (${role})`);
+  res.json(q.users.all());
+});
+// Réinitialisation par un administrateur : le titulaire devra le changer à sa prochaine connexion
+app.put('/api/users/:id/password', needLogin, needAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const u = q.userById.get(id);
+  if (!u) return res.status(404).json({ error: 'Compte introuvable' });
+  if (id === req.user.id) return res.status(400).json({ error: 'Utilisez « Mon mot de passe » pour votre propre compte' });
+  const password = String(req.body?.password || '');
+  const err = checkPassword(password, u.username);
+  if (err) return res.status(400).json({ error: err });
+  q.setPassword.run(hashPassword(password), id);
+  q.setMustChange.run(1, id);
+  sessionStore.destroyUser(id).forEach(kickSession);
+  audit(req.session.user.username, 'user', `Mot de passe réinitialisé : ${u.username}`);
+  res.json({ ok: true });
+});
+app.delete('/api/users/:id', needLogin, needAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const u = q.userById.get(id);
+  if (!u) return res.status(404).json({ error: 'Compte introuvable' });
+  if (id === req.session.user.id) return res.status(400).json({ error: 'Impossible de supprimer votre propre compte' });
+  if (u.role === 'admin' && q.adminCount.get().n <= 1) return res.status(400).json({ error: 'Il faut garder un administrateur' });
+  q.delUser.run(id);
+  sessionStore.destroyUser(id).forEach(kickSession);
+  audit(req.session.user.username, 'user', `Compte supprimé : ${u.username}`);
+  res.json(q.users.all());
+});
+
+// Erreurs (JSON invalide, corps trop gros...) : réponse JSON sans détail interne
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status || err.statusCode || 500;
+  if (status >= 500) console.error('[HTTP]', err);
+  res.status(status).json({ error: status === 413 ? 'Requête trop volumineuse' : status < 500 ? 'Requête invalide' : 'Erreur serveur' });
+});
+
+// ---------------------------------------------------------------------
+// Démarrage HTTP(S) + temps réel
+// ---------------------------------------------------------------------
+const server = tls ? https.createServer(tls, app) : http.createServer(app);
+const io = new SocketServer(server, {
+  // même contrôle d'origine que l'API : une page d'un autre site ne peut pas écouter la maison
+  allowRequest: (req, cb) => cb(null, sameOrigin(req)),
+  maxHttpBufferSize: 10_000,
+});
+io.engine.use(sessionMiddleware);
+io.use((socket, next) => {
+  const s = socket.request.session?.user;
+  const u = s && q.userById.get(s.id);
+  if (!u || u.must_change) return next(new Error('Connexion requise'));
+  socket.join(`sess:${socket.request.sessionID}`);
+  next();
+});
+io.on('connection', socket => socket.emit('snapshot', live));
+
+server.listen(HTTP_PORT, () => {
+  const scheme = tls ? 'https' : 'http';
+  console.log(`Application SmartHome : ${scheme}://localhost:${HTTP_PORT}`);
+  if (!tls) console.log('(HTTPS désactivé : ajoutez server/certs/key.pem et cert.pem pour l\'activer)');
+});
