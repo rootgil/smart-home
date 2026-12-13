@@ -63,7 +63,8 @@ export function toast({ type = 'info', title, text = '', ms = 4000 }) {
   run();
 
   host.append(el);
-  while (host.children.length > MAX_TOASTS) host.firstElementChild.remove();
+  const max = matchMedia('(max-width: 900px)').matches ? 1 : MAX_TOASTS;   // mobile : une seule à la fois
+  while (host.children.length > max) host.firstElementChild.remove();
   return close;
 }
 
@@ -207,9 +208,33 @@ export async function promptPassword({ title, text = '', askCurrent = false, dis
 // Alerte critique (incendie, gaz, intrusion) : fenêtre + son
 // ---------------------------------------------------------------------
 let audioCtx;
+function audio() {
+  audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+// Les navigateurs n'autorisent le son qu'après un geste de l'utilisateur :
+// on prépare l'audio au premier clic ou toucher, pour qu'une alarme puisse sonner ensuite.
+['pointerdown', 'keydown'].forEach(ev =>
+  document.addEventListener(ev, () => { try { audio(); } catch { /* pas d'audio */ } }, { once: true, capture: true }));
+
+// Alarme de la plateforme : sonne (et fait vibrer le téléphone) en boucle jusqu'à stopAlarm()
+let alarmTimer = null;
+export function startAlarm() {
+  stopAlarm();
+  const ring = () => { beep(3); navigator.vibrate?.([300, 150, 300, 150, 300]); };
+  ring();
+  alarmTimer = setInterval(ring, 1600);
+}
+export function stopAlarm() {
+  clearInterval(alarmTimer);
+  alarmTimer = null;
+  navigator.vibrate?.(0);
+}
+
 export function beep(times = 3) {
   try {
-    audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+    audio();
     for (let i = 0; i < times; i++) {
       const o = audioCtx.createOscillator();
       const g = audioCtx.createGain();
@@ -227,20 +252,26 @@ const CRITICAL_TITLE = { fire: 'Incendie détecté', gas: 'Fuite de gaz', intrus
 const CRITICAL_ICON = { fire: 'flame', gas: 'gas', intrusion: 'siren' };
 
 /** Renvoie 'view' si l'utilisateur veut voir les alarmes. */
+// Numéro d'urgence proposé dans l'alerte (Bénin : sapeurs-pompiers 118)
+const EMERGENCY_CALL = { fire: true, gas: true };
+
 export async function criticalDialog(alert) {
-  beep(4);
+  startAlarm();                                   // la plateforme sonne jusqu'à la fermeture
+  const call = EMERGENCY_CALL[alert.type];
   const { dlg, close, result } = openDialog(`
     <div class="dlg-ico bad">${icon(CRITICAL_ICON[alert.type] || 'siren')}</div>
     <h2>${esc(CRITICAL_TITLE[alert.type] || 'Alerte critique')}</h2>
     <p>${esc(alert.message)}</p>
     <p class="mono small">${esc(alert.ts || '')}</p>
+    ${call ? `<a class="btn danger block call" href="tel:118" data-v="call">${icon('phone', 'sm')} Appeler les sapeurs-pompiers (118)</a>` : ''}
     <div class="dlg-actions">
       <button class="btn" data-v="close">Fermer</button>
-      <button class="btn danger" data-v="view">${icon('bell', 'sm')} Voir les alarmes</button>
+      <button class="btn ${call ? '' : 'danger'}" data-v="view">${icon('bell', 'sm')} Voir les alarmes</button>
     </div>`, { cls: 'critical', dismissable: false });
+  // le lien tel: ouvre le composeur du téléphone ; on ferme l'alerte et coupe le son en même temps
   dlg.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', () => close(b.dataset.v)));
-  $('[data-v="view"]', dlg).focus();
-  return result;
+  $(call ? '[data-v="call"]' : '[data-v="view"]', dlg).focus();
+  return result.finally(stopAlarm);
 }
 
 // ---------------------------------------------------------------------

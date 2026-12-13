@@ -6,7 +6,7 @@
 // =====================================================================
 /* global io */
 import { injectIcons, hydrateIcons, icon } from './icons.js';
-import { $, $$, esc, toast, confirmDialog, promptPassword, criticalDialog, animateNumber } from './ui.js';
+import { $, $$, esc, toast, confirmDialog, promptPassword, criticalDialog, animateNumber, beep } from './ui.js';
 import { METRICS, renderChart, stats } from './charts.js';
 
 let me = null;
@@ -464,6 +464,7 @@ function onAlert(a) {
   if (a.level === 'critical') {
     criticalDialog(a).then(choice => { if (choice === 'view') openTab('alerts'); });
   } else {
+    if (a.level === 'high') { beep(2); navigator.vibrate?.(300); }   // alerte importante : double bip
     toast({ type: a.level === 'high' ? 'warn' : 'info', title: a.level === 'high' ? 'Alerte' : 'Notification', text: a.message, ms: 6000 });
   }
 }

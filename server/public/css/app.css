@@ -401,8 +401,11 @@ dialog.dlg.critical h2 { font-size: 22px; color: var(--bad); letter-spacing: .02
   .scene { flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px; }
   .scene span { display: none; }
   .cards { columns: 1; }
-  .toasts { top: calc(64px + env(safe-area-inset-top)); bottom: auto; right: 16px; flex-direction: column; }
-  @keyframes toast-in { from { opacity: 0; transform: translateY(-14px) scale(.98); } }
+  /* mobile : notifications en bas, au-dessus de la barre d'onglets, compactes, sans cacher l'en-tête */
+  .toasts { top: auto; bottom: calc(var(--tabbar) + 10px + env(safe-area-inset-bottom)); left: 12px; right: 12px; width: auto; }
+  .toast { padding: 10px 12px; gap: 10px; }
+  .toast .t { font-size: 13px; }
+  .toast .s { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 @media (max-width: 640px) {
@@ -463,3 +466,7 @@ dialog.dlg.critical h2 { font-size: 22px; color: var(--bad); letter-spacing: .02
 @media (max-width: 520px) {
   .lamp-grid { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ---------- Alerte critique : appel d'urgence ---------- */
+a.btn { text-decoration: none; }
+.dlg .call { margin-top: 18px; min-height: 48px; font-size: 15px; }
