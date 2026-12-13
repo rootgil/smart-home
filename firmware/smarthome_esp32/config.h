@@ -120,7 +120,8 @@
 #define BIN_LID_STEP_MS        3        // ms par degré à l'ouverture (0 = instantané)
 #define BIN_LID_STEP_CLOSE_MS  8        // ms par degré à la fermeture (plus douce)
 #define BIN_LID_AUTO_CLOSE_MS  10000UL  // se referme seul après 10 s
-#define BIN_BEEP_MS            200      // bip du buzzer à l'ouverture (0 = silencieux)
+#define BIN_BEEP_COUNT         3        // bips du buzzer à l'ouverture (0 = silencieux)
+#define BIN_BEEP_MS            120      // durée d'un bip (et du silence entre deux)
 
 // Rôle du capteur ultrason HC-SR04 (un seul capteur, deux usages possibles) :
 //   1 = DEVANT la poubelle : le couvercle s'ouvre quand on approche (MOD_COUVERCLE 1),

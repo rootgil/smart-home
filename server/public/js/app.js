@@ -384,7 +384,7 @@ function renderState(prev) {
 
 // --- Commandes ---
 const LABELS = { lamp_salon: 'Lampe salon', lamp_cuisine: 'Lampe cuisine', lamp_chambre: 'Lampe chambre',
-                 lamp_ext: 'Éclairage extérieur', fan: 'Ventilateur', water_pump: 'Pompe d\'arrosage',
+                 lamp_ext: 'Éclairage extérieur', fan: 'Ventilateur', water_pump: 'Pompe d\'arrosage', buzzer: 'Buzzer',
                  lights: 'Éclairage intérieur', ext: 'Extérieur', water: 'Arrosage' };
 
 async function send(cmd, okTitle) {

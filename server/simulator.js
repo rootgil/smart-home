@@ -98,6 +98,7 @@ client.on('message', (topic, buf) => {
     case 'set':
       if (m.target === 'water_pump') { st.water_pump = m.value && !st.alarms.fire; break; }
       st[m.target] = m.value;
+      if (m.target === 'buzzer') break;
       if (m.target === 'fan') st.modes.fan = 'manual';
       else if (m.target === 'lamp_ext') st.modes.ext = 'manual';
       else st.modes.lights = 'manual';

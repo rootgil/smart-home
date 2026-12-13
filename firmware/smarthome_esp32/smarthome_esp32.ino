@@ -147,6 +147,7 @@ struct State {
   bool fan = false, waterPump = false, firePump = false;
   bool gateOpen = false;
   bool binLidOpen = false;
+  bool buzzer = false;            // buzzer allumé depuis l'application
   bool autoLights = true, autoExt = true, autoFan = true, autoWater = true;
   String scenario = "home";      // home | away | night
   bool alarmArmed = false;
@@ -177,6 +178,7 @@ bool darkNow = false;
 enum BuzzMode { BUZZ_OFF, BUZZ_SIREN };
 BuzzMode buzzMode = BUZZ_OFF;
 unsigned long beepUntilMs = 0;
+unsigned long buzzerOnMs = 0;      // buzzer de l'application : arrêt auto après 30 s
 unsigned long redUntilMs = 0;      // LED rouge brève (badge refusé)
 
 // ---------------------------------------------------------------------
@@ -217,7 +219,7 @@ void applyOutputs() {
   digitalWrite(PIN_LED_RED, alarm || (millis() < redUntilMs));
 }
 
-void shortBeep(unsigned long ms);           // définie plus bas (buzzer)
+void beepTimes(int count);                  // définie plus bas (buzzer)
 
 // Couvercle de la poubelle : fixe l'angle visé, taskBinLid() y va en douceur
 void setBinLid(bool open, const char* source) {
@@ -225,8 +227,8 @@ void setBinLid(bool open, const char* source) {
   if (open) binLidOpenedMs = millis();        // une nouvelle demande prolonge l'ouverture
   if (st.binLidOpen == open) return;
   st.binLidOpen = open;
-#ifdef BIN_BEEP_MS
-  if (open && BIN_BEEP_MS > 0) shortBeep(BIN_BEEP_MS);   // bip : la poubelle s'ouvre
+#ifdef BIN_BEEP_COUNT
+  if (open && BIN_BEEP_COUNT > 0) beepTimes(BIN_BEEP_COUNT);   // bip bip bip : la poubelle s'ouvre
 #endif
   binLidTarget = open ? BIN_LID_OPEN_DEG : BIN_LID_CLOSED_DEG;
   publishEvent(open ? "bin_open" : "bin_close", "info",
@@ -273,11 +275,28 @@ void setWaterPump(bool on, const char* source, const char* why) {
 
 void shortBeep(unsigned long ms) { beepUntilMs = millis() + ms; }
 
+// Série de bips courts (ouverture de la poubelle)
+#ifndef BIN_BEEP_MS
+#define BIN_BEEP_MS 120
+#endif
+int beepsLeft = 0;
+unsigned long beepPhaseMs = 0;
+void beepTimes(int count) { beepsLeft = count; beepPhaseMs = millis(); }
+
 void updateBuzzer() {
   unsigned long now = millis();
   bool on = false;
   if (buzzMode == BUZZ_SIREN) on = (now / 300) % 2 == 0;   // sirène 300 ms
   if (now < beepUntilMs) on = true;
+  if (beepsLeft > 0) {
+    unsigned long t = now - beepPhaseMs;
+    if (t < BIN_BEEP_MS) on = true;                                   // bip
+    else if (t >= 2 * BIN_BEEP_MS) { beepsLeft--; beepPhaseMs = now; } // silence terminé : bip suivant
+  }
+  if (st.buzzer) {
+    if (now - buzzerOnMs >= 30000UL) { st.buzzer = false; markDirty(); }   // oublié allumé : on coupe
+    else on = true;
+  }
   digitalWrite(PIN_BUZZER, on);
 }
 
@@ -679,6 +698,8 @@ void handleCommand(JsonDocument& d) {
       markDirty();
     } else if (target == "fan") {
       st.fan = v; st.autoFan = false; markDirty();
+    } else if (target == "buzzer") {
+      st.buzzer = v; buzzerOnMs = millis(); markDirty();
     } else if (target == "water_pump") {
       setWaterPump(v, src, v ? "Arrosage manuel démarré" : "Arrosage manuel arrêté");
     }
@@ -747,6 +768,7 @@ void publishState() {
   d["fan"] = st.fan; d["water_pump"] = st.waterPump; d["fire_pump"] = st.firePump;
   d["gate"] = st.gateOpen ? "open" : "closed";
   d["bin_lid"] = st.binLidOpen ? "open" : "closed";
+  d["buzzer"] = st.buzzer;
   JsonObject m = d["modes"].to<JsonObject>();
   m["lights"] = st.autoLights ? "auto" : "manual";
   m["ext"]    = st.autoExt    ? "auto" : "manual";

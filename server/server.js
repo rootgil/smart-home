@@ -323,7 +323,7 @@ app.get('/api/state', needLogin, (req, res) => res.json(live));
 const LAMPS = ['lamp_salon', 'lamp_cuisine', 'lamp_chambre', 'lamp_ext'];
 const LABELS = {
   lamp_salon: 'Lampe salon', lamp_cuisine: 'Lampe cuisine', lamp_chambre: 'Lampe chambre',
-  lamp_ext: 'Éclairage extérieur', fan: 'Ventilateur', water_pump: 'Arrosage',
+  lamp_ext: 'Éclairage extérieur', fan: 'Ventilateur', water_pump: 'Arrosage', buzzer: 'Buzzer',
   lights: 'Éclairage intérieur', ext: 'Éclairage extérieur', water: 'Arrosage',
 };
 
@@ -332,7 +332,7 @@ const LABELS = {
 function buildCommand(c) {
   switch (c.action) {
     case 'set':
-      return [...LAMPS, 'fan', 'water_pump'].includes(c.target) && typeof c.value === 'boolean'
+      return [...LAMPS, 'fan', 'water_pump', 'buzzer'].includes(c.target) && typeof c.value === 'boolean'
         ? { action: 'set', target: c.target, value: c.value } : null;
     case 'mode':
       return ['lights', 'ext', 'fan', 'water'].includes(c.target) && ['auto', 'manual'].includes(c.value)
