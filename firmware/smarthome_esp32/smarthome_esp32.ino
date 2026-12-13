@@ -415,11 +415,11 @@ void taskSecurity() {
   if (MOD_GAZ && warm) {
     if (!st.gasAlarm && s.gas > cfg.gasLimit) {
       st.gasAlarm = true;
-      publishEvent("gas", "critical", "Fuite de gaz détectée (valeur " + String(s.gas) + ")");
+      publishEvent("gas", "critical", "Fumée ou gaz détecté par le MQ-2 (valeur " + String(s.gas) + ")");
       markDirty();
     } else if (st.gasAlarm && s.gas < cfg.gasLimit * 0.85) {   // hystérésis 15 %
       st.gasAlarm = false;
-      publishEvent("gas_end", "info", "Niveau de gaz revenu à la normale");
+      publishEvent("gas_end", "info", "Plus de fumée ni de gaz : niveau revenu à la normale");
       markDirty();
     }
   }

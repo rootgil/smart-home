@@ -378,6 +378,7 @@ function renderState(prev) {
   }
   setChip($('[data-fire-pump]'), s.fire_pump ? 'bad' : '', s.fire_pump ? 'En marche' : 'Arrêtée');
   $('#alarmStrip').classList.toggle('hidden', active.length === 0);
+  ringForActiveAlarms(s.alarms || {});
   $('[data-alarm-text]').innerHTML = active.length ? `<b>Alarme en cours :</b> ${esc(active.join(', '))}` : '';
   if (prev && prev.gate !== s.gate) toast({ type: 'info', title: s.gate === 'open' ? 'Portail ouvert' : 'Portail fermé' });
 }
@@ -458,10 +459,26 @@ async function loadAlerts() {
   catch (err) { fail('Alarmes indisponibles', err); }
 }
 
+// Alarmes déjà en cours (application ouverte ou rechargée pendant l'alarme) :
+// la plateforme sonne aussi, une fois par alarme, même si l'alerte est arrivée avant.
+const ringing = new Set();
+function ringForActiveAlarms(alarms) {
+  const TXT = { fire: 'Incendie en cours dans la maison', gas: 'Fumée ou gaz détecté dans la maison', intrusion: 'Intrusion en cours dans la maison' };
+  for (const k of Object.keys(TXT)) {
+    if (!alarms[k]) { ringing.delete(k); continue; }   // alarme terminée : pourra resonner la prochaine fois
+    if (ringing.has(k) || document.querySelector('dialog.dlg.critical[open]')) continue;
+    ringing.add(k);
+    criticalDialog({ type: k, message: TXT[k], ts: '' }).then(choice => { if (choice === 'view') openTab('alerts'); });
+  }
+}
+
 function onAlert(a) {
   alerts.unshift(a);
   renderAlerts();
   if (a.level === 'critical') {
+    // déjà affichée via l'état de la maison (arrivé avant l'alerte) : pas de seconde fenêtre
+    if (ringing.has(a.type) && document.querySelector('dialog.dlg.critical[open]')) return;
+    ringing.add(a.type);
     criticalDialog(a).then(choice => { if (choice === 'view') openTab('alerts'); });
   } else {
     if (a.level === 'high') { beep(2); navigator.vibrate?.(300); }   // alerte importante : double bip

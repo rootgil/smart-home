@@ -248,7 +248,7 @@ export function beep(times = 3) {
   } catch { /* son bloqué tant que l'utilisateur n'a pas interagi avec la page */ }
 }
 
-const CRITICAL_TITLE = { fire: 'Incendie détecté', gas: 'Fuite de gaz', intrusion: 'Intrusion détectée' };
+const CRITICAL_TITLE = { fire: 'Incendie détecté', gas: 'Fumée ou gaz détecté', intrusion: 'Intrusion détectée' };
 const CRITICAL_ICON = { fire: 'flame', gas: 'gas', intrusion: 'siren' };
 
 /** Renvoie 'view' si l'utilisateur veut voir les alarmes. */
