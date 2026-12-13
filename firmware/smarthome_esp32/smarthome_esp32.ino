@@ -35,6 +35,16 @@
 #ifndef MOD_COUVERCLE
 #define MOD_COUVERCLE 0
 #endif
+// G5 et G18 servent aussi au lecteur RFID (SS et SCK) : ultrason et portail ne peuvent pas cohabiter
+#if MOD_PORTAIL && MOD_POUBELLE && (PIN_US_TRIG == PIN_RFID_SS || PIN_US_ECHO == 18)
+#error "Ultrason sur G5/G18 = broches du lecteur RFID : déplacez l'ultrason ou mettez MOD_PORTAIL à 0 (config.h)"
+#endif
+#ifndef BIN_US_APPROCHE
+#define BIN_US_APPROCHE 0
+#define BIN_SEUIL_OUVERTURE_CM 20
+#define BIN_SEUIL_MAINTIEN_CM  40
+#define BIN_ABSENCES_FERMETURE 3
+#endif
 #if MOD_COUVERCLE && MOD_PORTAIL && (PIN_SERVO_BIN == PIN_SERVO)
 #error "Portail et couvercle de poubelle sur la même broche : changez PIN_SERVO_BIN ou mettez un des deux modules à 0 (config.h)"
 #endif
@@ -157,6 +167,8 @@ unsigned long waterStartMs = 0;
 unsigned long gateOpenedMs = 0;
 unsigned long binLidOpenedMs = 0, tBinLid = 0;
 int  binLidAngle = 0, binLidTarget = 0;   // couvercle : angle actuel et visé (mouvement doux)
+float binDistCm = -1;                     // dernière distance mesurée devant la poubelle
+bool binByApproach = false;               // couvercle ouvert par une approche (et non par l'application)
 int  lastWaterDay = -1;
 int  deniedCount = 0;
 bool darkNow = false;
@@ -220,8 +232,12 @@ void setBinLid(bool open, const char* source) {
 void taskBinLid(unsigned long now) {
   if (st.binLidOpen && now - binLidOpenedMs >= BIN_LID_AUTO_CLOSE_MS) setBinLid(false, "auto");
   if (binLidAngle == binLidTarget) return;
-  if (BIN_LID_STEP_MS == 0) binLidAngle = binLidTarget;
-  else if (now - tBinLid < BIN_LID_STEP_MS) return;
+#ifndef BIN_LID_STEP_CLOSE_MS
+#define BIN_LID_STEP_CLOSE_MS BIN_LID_STEP_MS
+#endif
+  unsigned long step = st.binLidOpen ? BIN_LID_STEP_MS : BIN_LID_STEP_CLOSE_MS;
+  if (step == 0) binLidAngle = binLidTarget;
+  else if (now - tBinLid < step) return;
   else binLidAngle += (binLidTarget > binLidAngle) ? 1 : -1;
   tBinLid = now;
   binServo.write(binLidAngle);
@@ -487,6 +503,30 @@ void taskWater() {
 // ---------------------------------------------------------------------
 // Tâche poubelle (2 s)
 // ---------------------------------------------------------------------
+// Ultrason devant la poubelle : ouverture à l'approche (BIN_US_APPROCHE 1)
+void taskBinApproach() {
+  static int seen = 0, absent = 0;
+  float d = readDistanceCm();
+  binDistCm = d;
+  bool near = d > 0 && d < BIN_SEUIL_OUVERTURE_CM;
+  bool stay = d > 0 && d < BIN_SEUIL_MAINTIEN_CM;
+  if (!st.binLidOpen) {
+    seen = near ? seen + 1 : 0;               // 2 mesures de suite : pas de faux déclenchement
+    if (seen >= 2) {
+      seen = 0; absent = 0; binByApproach = true;
+      Serial.printf("[POUBELLE] personne à %.0f cm : ouverture\n", d);
+      setBinLid(true, "auto");
+    }
+    return;
+  }
+  if (stay) { absent = 0; binLidOpenedMs = millis(); return; }   // quelqu'un est là : reste ouverte
+  if (binByApproach && ++absent >= BIN_ABSENCES_FERMETURE) {
+    absent = 0; binByApproach = false;
+    Serial.println("[POUBELLE] personne partie : fermeture");
+    setBinLid(false, "auto");
+  }
+}
+
 void taskBin() {
   float d = readDistanceCm();
   if (d < 0) return;                          // pas d'écho
@@ -648,6 +688,7 @@ void handleCommand(JsonDocument& d) {
   } else if (action == "gate") {
     setGate(String(d["value"] | "open") == "open", src);
   } else if (action == "bin") {
+    binByApproach = false;                   // commande de l'application : fermeture auto après 10 s
     setBinLid(String(d["value"] | "open") == "open", src);
   } else if (action == "water") {
     setWaterPump(true, src, "Arrosage lancé depuis l'application");
@@ -684,7 +725,7 @@ void publishTelemetry() {
   if (MOD_ECLAIRAGE && LDR_NUMERIQUE) d["lightDigital"] = 1;   // l'application affiche Jour / Nuit
   if (MOD_GAZ)       d["gas"]   = s.gas;
   if (MOD_ARROSAGE)  d["soil"]  = s.soil;
-  if (MOD_POUBELLE)  d["bin"]   = s.bin;
+  if (MOD_POUBELLE && !BIN_US_APPROCHE) d["bin"] = s.bin;   // en mode approche, pas de remplissage
   if (MOD_INCENDIE)  d["flame"] = s.flame;
   if (MOD_INTRUSION) d["motion"] = s.motion;
   d["uptime"] = (millis() - bootMs) / 1000;
@@ -858,14 +899,25 @@ void printTableau() {
   if (MOD_ECLAIRAGE) {
     if (LDR_NUMERIQUE) Serial.printf(" lumière %s", darkNow ? "nuit" : "jour");
     else               Serial.printf(" lumière %d%% (%s)", s.light, darkNow ? "nuit" : "jour");
+    // diagnostic : mode de l'éclairage et état de chaque lampe (1 = allumée)
+    Serial.printf(" | éclairage %s%s | lampes salon %d cuisine %d chambre %d cour %d",
+      st.autoLights ? "AUTO" : "MANUEL", st.scenario == "home" ? "" : " (scénario ≠ Retour)",
+      st.lampSalon, st.lampCuisine, st.lampChambre, st.lampExt);
   }
-  if (MOD_CLIMAT)    Serial.printf(" | %.1f°C %.0f%% ventilo %s", s.temp, s.hum, st.fan ? "ON" : "off");
+  if (MOD_CLIMAT) {
+    if (isnan(s.temp)) Serial.print(" | DHT11 : pas de réponse (câblage DATA sur G4 ?)");
+    else Serial.printf(" | %.1f°C %.0f%% ventilo %s", s.temp, s.hum, st.fan ? "ON" : "off");
+  }
   if (MOD_GAZ)       Serial.printf(" | gaz %d/%d%s", s.gas, cfg.gasLimit, st.gasAlarm ? " ALARME" : "");
   if (MOD_INCENDIE)  Serial.printf(" | flamme %s%s", s.flame ? "OUI" : "non", st.fire ? " INCENDIE" : "");
   if (MOD_INTRUSION) Serial.printf(" | PIR %s %s", s.motion ? "mouvement" : "calme", st.alarmArmed ? "(armé)" : "");
   if (MOD_PORTAIL)   Serial.printf(" | portail %s", st.gateOpen ? "ouvert" : "fermé");
   if (MOD_ARROSAGE)  Serial.printf(" | sol %d%% pompe %s", s.soil, st.waterPump ? "ON" : "off");
-  if (MOD_POUBELLE)  Serial.printf(" | poubelle %d%%", s.bin);
+  if (MOD_POUBELLE && !BIN_US_APPROCHE) Serial.printf(" | poubelle %d%%", s.bin);
+  if (MOD_POUBELLE && BIN_US_APPROCHE) {
+    if (binDistCm < 0) Serial.print(" | ultrason : rien devant (ou câblage G15/G14 ?)");
+    else Serial.printf(" | ultrason %.0f cm", binDistCm);
+  }
   if (MOD_COUVERCLE) Serial.printf(" | couvercle %s", st.binLidOpen ? "ouvert" : "fermé");
   if (MOD_WIFI)      Serial.printf(" | MQTT %s", mqtt.connected() ? "connecté" : "déconnecté");
   if ((millis() - bootMs) < WARMUP_MS) Serial.print(" | chauffe en cours");
@@ -970,7 +1022,11 @@ void loop() {
   if (MOD_PORTAIL  && now - tRfid  >= 200)  { tRfid = now;  taskRfid(); }
   if (now - tComfort  >= 1000) { tComfort = now;  taskComfort(); }
   if (MOD_ARROSAGE && now - tWater >= 1000) { tWater = now; taskWater(); }
-  if (MOD_POUBELLE && now - tBin   >= 2000) { tBin = now;   taskBin(); }
+  if (MOD_POUBELLE && now - tBin >= (BIN_US_APPROCHE ? 100UL : 2000UL)) {
+    tBin = now;
+    if (BIN_US_APPROCHE) { if (MOD_COUVERCLE) taskBinApproach(); }
+    else taskBin();
+  }
   if (SERIAL_TABLEAU && now - tSerial >= 5000) { tSerial = now; printTableau(); }
   if (MOD_COUVERCLE) taskBinLid(now);
 

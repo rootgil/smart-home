@@ -58,13 +58,13 @@
 // et apparaît « Non installé » dans l'application.
 // Ordre conseillé (fichier de suivi Excel) : M2 → M9.
 #define MOD_ECLAIRAGE  1   // M2 : LDR + LED salon, cuisine, chambre, cour
-#define MOD_CLIMAT     0   // M3 : DHT11 + relais ventilateur
+#define MOD_CLIMAT     1   // M3 : DHT11 + relais ventilateur
 #define MOD_GAZ        0   // M4 : MQ-2 (buzzer et LED rouge toujours actifs)
 #define MOD_INCENDIE   0   // M5 : capteur de flamme + relais pompe d'extinction
 #define MOD_INTRUSION  0   // M6 : PIR + scénarios Absent / Nuit
 #define MOD_PORTAIL    0   // M7 : RFID RC522 + servo + LED verte
 #define MOD_ARROSAGE   0   // M8 : capteur de sol + relais pompe d'arrosage
-#define MOD_POUBELLE   0   // M9 : HC-SR04
+#define MOD_POUBELLE   1   // M9 : HC-SR04
 #define MOD_COUVERCLE  1   // M9 bis : servo du couvercle de la poubelle (bouton de l'application)
 #define MOD_WIFI       1   // M10 : 0 = maison autonome, sans Wi-Fi ni serveur
 
@@ -86,8 +86,8 @@
 #define PIN_FLAME      39   // broche SN (VN), sortie DO du module flamme (active à LOW)
 #define PIN_DHT        4
 #define PIN_PIR        27
-#define PIN_US_ECHO    14   // via pont diviseur 1k / 2k
-#define PIN_US_TRIG    15
+#define PIN_US_ECHO    18   // via pont diviseur 1k / 2k (câblage de la maquette)
+#define PIN_US_TRIG    5
 // RFID RC522 (SPI matériel VSPI : SCK 18, MISO 19, MOSI 23)
 #define PIN_RFID_SS    5
 // RST du RC522 relié en permanence au 3,3 V
@@ -117,8 +117,18 @@
 #define PIN_SERVO_BIN          13
 #define BIN_LID_CLOSED_DEG     180      // bras horizontal (réglé sur la maquette)
 #define BIN_LID_OPEN_DEG       110
-#define BIN_LID_STEP_MS        3        // ms par degré : mouvement doux (0 = instantané)
+#define BIN_LID_STEP_MS        3        // ms par degré à l'ouverture (0 = instantané)
+#define BIN_LID_STEP_CLOSE_MS  8        // ms par degré à la fermeture (plus douce)
 #define BIN_LID_AUTO_CLOSE_MS  10000UL  // se referme seul après 10 s
+
+// Rôle du capteur ultrason HC-SR04 (un seul capteur, deux usages possibles) :
+//   1 = DEVANT la poubelle : le couvercle s'ouvre quand on approche (MOD_COUVERCLE 1),
+//       reste ouvert tant que la personne est là, se referme dès qu'elle part.
+//   0 = DANS le couvercle, tourné vers le fond : remplissage en % sur le dashboard.
+#define BIN_US_APPROCHE         1
+#define BIN_SEUIL_OUVERTURE_CM  20   // s'ouvre quand on est à moins de 20 cm
+#define BIN_SEUIL_MAINTIEN_CM   25   // reste ouvert tant qu'on est à moins de 25 cm
+#define BIN_ABSENCES_FERMETURE  3    // mesures vides de suite avant de refermer (~0,3 s)
 
 // ---------- Portail ----------
 #define SERVO_CLOSED_DEG   0

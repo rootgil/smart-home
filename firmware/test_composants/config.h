@@ -33,8 +33,8 @@
 #define PIN_FLAME      39   // broche SN (VN), sortie DO du module flamme (active à LOW)
 #define PIN_DHT        4
 #define PIN_PIR        27
-#define PIN_US_ECHO    14   // via pont diviseur 1k / 2k
-#define PIN_US_TRIG    15
+#define PIN_US_ECHO    18   // via pont diviseur 1k / 2k (câblage de la maquette)
+#define PIN_US_TRIG    5
 // RFID RC522 (SPI matériel VSPI : SCK 18, MISO 19, MOSI 23)
 #define PIN_RFID_SS    5
 // RST du RC522 relié en permanence au 3,3 V
