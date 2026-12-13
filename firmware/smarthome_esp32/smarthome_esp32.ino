@@ -230,7 +230,8 @@ void setBinLid(bool open, const char* source) {
 }
 
 void taskBinLid(unsigned long now) {
-  if (st.binLidOpen && now - binLidOpenedMs >= BIN_LID_AUTO_CLOSE_MS) setBinLid(false, "auto");
+  // millis() et non « now » : binLidOpenedMs peut avoir été mis à jour plus tard dans ce même tour de boucle
+  if (st.binLidOpen && millis() - binLidOpenedMs >= BIN_LID_AUTO_CLOSE_MS) setBinLid(false, "auto");
   if (binLidAngle == binLidTarget) return;
 #ifndef BIN_LID_STEP_CLOSE_MS
 #define BIN_LID_STEP_CLOSE_MS BIN_LID_STEP_MS
@@ -1031,7 +1032,7 @@ void loop() {
   if (MOD_COUVERCLE) taskBinLid(now);
 
   // fermeture automatique du portail
-  if (MOD_PORTAIL && st.gateOpen && !st.fire && now - gateOpenedMs >= GATE_AUTO_CLOSE_MS) {
+  if (MOD_PORTAIL && st.gateOpen && !st.fire && millis() - gateOpenedMs >= GATE_AUTO_CLOSE_MS) {
     setGate(false, "auto");
   }
 
