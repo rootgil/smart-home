@@ -4,6 +4,7 @@ node_modules/
 # Secrets et données locales (jamais publiés, voir SECURITY.md)
 .env
 secrets.json
+firmware/**/secrets.h
 *.db
 *.db-shm
 *.db-wal

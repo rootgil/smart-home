@@ -319,6 +319,10 @@ function renderTelemetry() {
   $('[data-sub]', bin).textContent = full ? 'À VIDER' : `Pleine à ${settings.binFull ?? 80} %`;
   $('[data-kpi="soil"]').classList.toggle('alert', typeof t.soil === 'number' && t.soil < (settings.soilDry ?? 40));
   $('[data-fan-info]').textContent = `En auto : marche à ${settings.tempOn} °C, arrêt à ${settings.tempOff} °C.`;
+  $('[data-light-now]').textContent = typeof t.light === 'number'
+    ? (t.light < (settings.lightDark ?? 30) ? 'Capteur : il fait sombre (lampes allumées en automatique)'
+                                            : 'Capteur : il fait jour (lampes éteintes en automatique)')
+    : 'Capteur : pas encore de mesure';
   $('[data-water-info]').textContent = `Auto à ${pad(settings.waterHour ?? 7)}:${pad(settings.waterMin ?? 0)} si sol < ${settings.soilDry} %`;
 }
 
@@ -350,6 +354,13 @@ function renderState(prev) {
   });
   const lampsOn = ['lamp_salon', 'lamp_cuisine', 'lamp_chambre', 'lamp_ext'].filter(k => s[k]).length;
   $('[data-lamps-count]').textContent = `${lampsOn} / 4 allumée${lampsOn > 1 ? 's' : ''}`;
+  $('[data-lamps-all]').setAttribute('aria-checked', String(lampsOn === 4));
+  $('[data-lights-auto]').setAttribute('aria-checked', String(s.modes?.lights === 'auto' && s.modes?.ext === 'auto'));
+  const lidOpen = s.bin_lid === 'open';
+  setChip($('[data-bin-lid]'), lidOpen ? 'accent' : '', lidOpen ? 'Ouverte' : 'Fermée');
+  const binBtn = $('[data-bin-toggle]');
+  binBtn.textContent = lidOpen ? 'Fermer' : 'Ouvrir';
+  binBtn.dataset.next = lidOpen ? 'close' : 'open';
   $$('[data-mode]').forEach(seg => {
     const mode = s.modes?.[seg.dataset.mode];
     $$('button', seg).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
@@ -398,14 +409,32 @@ $$('[data-mode]').forEach(seg => $$('button', seg).forEach(b => b.addEventListen
 $$('[data-gate]').forEach(b => b.addEventListener('click', () =>
   send({ action: 'gate', value: b.dataset.gate }, b.dataset.gate === 'open' ? 'Ouverture du portail' : 'Fermeture du portail')));
 $('[data-water-now]').addEventListener('click', () => send({ action: 'water' }, 'Arrosage lancé'));
-// Page Lampes (bêta) : les 4 lampes d'un coup
-$$('[data-lamps-all]').forEach(b => b.addEventListener('click', async () => {
-  const value = b.dataset.lampsAll === 'on';
+// Page Pilotage (bêta) : interrupteur des 4 lampes, couvercle de la poubelle
+$('[data-lamps-all]').addEventListener('click', async e => {
+  const b = e.currentTarget;
+  const value = b.getAttribute('aria-checked') !== 'true';
+  b.setAttribute('aria-checked', String(value));          // retour visuel immédiat
   try {
     await api('POST', '/api/lamps', { value });
     toast({ type: 'ok', title: value ? 'Toutes les lampes allumées' : 'Toutes les lampes éteintes', text: 'Commande envoyée à la maison', ms: 2500 });
-  } catch (err) { fail('Commande refusée', err); }
-}));
+  } catch (err) { b.setAttribute('aria-checked', String(!value)); fail('Commande refusée', err); }
+});
+$('[data-lights-auto]').addEventListener('click', async e => {
+  const b = e.currentTarget;
+  const auto = b.getAttribute('aria-checked') !== 'true';
+  const value = auto ? 'auto' : 'manual';
+  b.setAttribute('aria-checked', String(auto));
+  try {
+    await api('POST', '/api/command', { action: 'mode', target: 'lights', value });
+    await api('POST', '/api/command', { action: 'mode', target: 'ext', value });
+    toast({ type: 'ok', title: auto ? 'Éclairage automatique' : 'Éclairage manuel',
+            text: auto ? 'Les lampes suivent la photorésistance' : 'Les lampes restent comme vous les réglez', ms: 2500 });
+  } catch (err) { b.setAttribute('aria-checked', String(!auto)); fail('Commande refusée', err); }
+});
+$('[data-bin-toggle]').addEventListener('click', e => {
+  const value = e.currentTarget.dataset.next === 'close' ? 'close' : 'open';
+  send({ action: 'bin', value }, value === 'open' ? 'Ouverture de la poubelle' : 'Fermeture de la poubelle');
+});
 
 const SCENE_NAME = { away: 'Absent', night: 'Nuit', home: 'Retour' };
 $$('[data-scenario]').forEach(b => b.addEventListener('click', async () => {

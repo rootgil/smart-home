@@ -441,7 +441,7 @@ dialog.dlg.critical h2 { font-size: 22px; color: var(--bad); letter-spacing: .02
   color: var(--accent); font: 600 9.5px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase;
 }
 .tab .beta { position: absolute; top: 2px; left: calc(50% + 8px); margin: 0; padding: 0 3px; font-size: 8.5px; letter-spacing: 0; }
-.lamp-all { display: flex; gap: 8px; flex-wrap: wrap; }
+.all-toggle { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: var(--mute); }
 .lamp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 6px 0 12px; }
 .lamp-tile {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 16px; min-height: 132px;
@@ -462,7 +462,4 @@ dialog.dlg.critical h2 { font-size: 22px; color: var(--bad); letter-spacing: .02
 .tab .beta { text-transform: none; }
 @media (max-width: 520px) {
   .lamp-grid { grid-template-columns: repeat(2, 1fr); }
-  .card-head:has(.lamp-all) { flex-wrap: wrap; }
-  .lamp-all { width: 100%; }
-  .lamp-all .btn { flex: 1; justify-content: center; }
 }

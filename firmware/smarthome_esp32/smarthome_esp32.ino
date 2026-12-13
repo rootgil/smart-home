@@ -15,6 +15,7 @@
 //  des ordres. La boucle ne bloque jamais : tout est cadencé par millis().
 // =====================================================================
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -27,6 +28,15 @@
 
 #ifndef USE_WIFIMANAGER
 #define USE_WIFIMANAGER 0
+#endif
+#ifndef DISCOVERY_PORT
+#define DISCOVERY_PORT 1885
+#endif
+#ifndef MOD_COUVERCLE
+#define MOD_COUVERCLE 0
+#endif
+#if MOD_COUVERCLE && MOD_PORTAIL && (PIN_SERVO_BIN == PIN_SERVO)
+#error "Portail et couvercle de poubelle sur la même broche : changez PIN_SERVO_BIN ou mettez un des deux modules à 0 (config.h)"
 #endif
 #if USE_WIFIMANAGER
 #include <WiFiManager.h>
@@ -71,6 +81,7 @@ Preferences  prefs;
 MFRC522      rfid(PIN_RFID_SS, MFRC522::UNUSED_PIN);
 DHT          dht(PIN_DHT, DHT11);
 Servo        gateServo;
+Servo        binServo;
 
 // ---------------------------------------------------------------------
 // Réseau : adresse du serveur et mot de passe MQTT
@@ -78,9 +89,10 @@ Servo        gateServo;
 // ---------------------------------------------------------------------
 char mqttHost[40] = MQTT_HOST;
 char mqttPass[64] = MQTT_PASS;
+uint16_t mqttPort = MQTT_PORT;
 #if USE_WIFIMANAGER
 WiFiManager wm;
-WiFiManagerParameter wmHost("mqtt_host", "IP du serveur SmartHome", MQTT_HOST, 39);
+WiFiManagerParameter wmHost("mqtt_host", "IP du serveur (vide = détection automatique)", "", 39);
 // champ vide par défaut : le mot de passe enregistré n'est jamais réaffiché dans le portail
 WiFiManagerParameter wmPass("mqtt_pass", "Mot de passe MQTT (vide = inchangé)", "", 63,
                             "type='password' autocomplete='off'");
@@ -124,6 +136,7 @@ struct State {
   bool lampSalon = false, lampCuisine = false, lampChambre = false, lampExt = false;
   bool fan = false, waterPump = false, firePump = false;
   bool gateOpen = false;
+  bool binLidOpen = false;
   bool autoLights = true, autoExt = true, autoFan = true, autoWater = true;
   String scenario = "home";      // home | away | night
   bool alarmArmed = false;
@@ -142,6 +155,8 @@ unsigned long flameSinceMs = 0;
 unsigned long firePumpStartMs = 0, firePumpStopMs = 0;
 unsigned long waterStartMs = 0;
 unsigned long gateOpenedMs = 0;
+unsigned long binLidOpenedMs = 0, tBinLid = 0;
+int  binLidAngle = 0, binLidTarget = 0;   // couvercle : angle actuel et visé (mouvement doux)
 int  lastWaterDay = -1;
 int  deniedCount = 0;
 bool darkNow = false;
@@ -188,6 +203,28 @@ void applyOutputs() {
   relayWrite(PIN_RELAY_FIRE,  st.firePump);
   bool alarm = st.fire || st.gasAlarm || st.intrusion;
   digitalWrite(PIN_LED_RED, alarm || (millis() < redUntilMs));
+}
+
+// Couvercle de la poubelle : fixe l'angle visé, taskBinLid() y va en douceur
+void setBinLid(bool open, const char* source) {
+  if (!MOD_COUVERCLE) return;
+  if (open) binLidOpenedMs = millis();        // une nouvelle demande prolonge l'ouverture
+  if (st.binLidOpen == open) return;
+  st.binLidOpen = open;
+  binLidTarget = open ? BIN_LID_OPEN_DEG : BIN_LID_CLOSED_DEG;
+  publishEvent(open ? "bin_open" : "bin_close", "info",
+               open ? "Poubelle ouverte" : "Poubelle fermée", source);
+  markDirty();
+}
+
+void taskBinLid(unsigned long now) {
+  if (st.binLidOpen && now - binLidOpenedMs >= BIN_LID_AUTO_CLOSE_MS) setBinLid(false, "auto");
+  if (binLidAngle == binLidTarget) return;
+  if (BIN_LID_STEP_MS == 0) binLidAngle = binLidTarget;
+  else if (now - tBinLid < BIN_LID_STEP_MS) return;
+  else binLidAngle += (binLidTarget > binLidAngle) ? 1 : -1;
+  tBinLid = now;
+  binServo.write(binLidAngle);
 }
 
 void setGate(bool open, const char* source) {
@@ -572,6 +609,7 @@ const char* moduleMissing(const String& action, const String& target) {
   if (target == "fan" && !MOD_CLIMAT) return "climat (M3)";
   if ((target == "water_pump" || target == "water" || action == "water") && !MOD_ARROSAGE) return "arrosage (M8)";
   if (action == "gate" && !MOD_PORTAIL) return "portail (M7)";
+  if (action == "bin" && !MOD_COUVERCLE) return "couvercle de poubelle (M9)";
   return nullptr;
 }
 
@@ -609,6 +647,8 @@ void handleCommand(JsonDocument& d) {
     applyScenario(d["value"] | "", src);
   } else if (action == "gate") {
     setGate(String(d["value"] | "open") == "open", src);
+  } else if (action == "bin") {
+    setBinLid(String(d["value"] | "open") == "open", src);
   } else if (action == "water") {
     setWaterPump(true, src, "Arrosage lancé depuis l'application");
   } else if (action == "ack") {
@@ -659,6 +699,7 @@ void publishState() {
   d["lamp_chambre"] = st.lampChambre; d["lamp_ext"] = st.lampExt;
   d["fan"] = st.fan; d["water_pump"] = st.waterPump; d["fire_pump"] = st.firePump;
   d["gate"] = st.gateOpen ? "open" : "closed";
+  d["bin_lid"] = st.binLidOpen ? "open" : "closed";
   JsonObject m = d["modes"].to<JsonObject>();
   m["lights"] = st.autoLights ? "auto" : "manual";
   m["ext"]    = st.autoExt    ? "auto" : "manual";
@@ -674,6 +715,7 @@ void publishState() {
   mo["gaz"] = (bool)MOD_GAZ;             mo["incendie"] = (bool)MOD_INCENDIE;
   mo["intrusion"] = (bool)MOD_INTRUSION; mo["portail"] = (bool)MOD_PORTAIL;
   mo["arrosage"] = (bool)MOD_ARROSAGE;   mo["poubelle"] = (bool)MOD_POUBELLE;
+  mo["couvercle"] = (bool)MOD_COUVERCLE;
   char buf[640];
   size_t n = serializeJson(d, buf);
   mqtt.publish(T_STATE, (const uint8_t*)buf, n, true);   // message conservé
@@ -703,8 +745,8 @@ void onPortalSave() {
   p.putString("pass", mqttPass);
   p.end();
   mqtt.disconnect();
-  mqtt.setServer(mqttHost, MQTT_PORT);
-  Serial.printf("[WIFI] réglages enregistrés : serveur %s\n", mqttHost);
+  mqtt.setServer(mqttHost, mqttPort);
+  Serial.printf("[WIFI] réglages enregistrés : serveur %s (saisi : \"%s\")\n", mqttHost, wmHost.getValue());
 }
 
 // BOOT maintenu 5 s : oublie le Wi-Fi et redémarre sur le portail
@@ -720,6 +762,47 @@ void taskWifiReset() {
   }
 }
 #endif
+
+// ---------------------------------------------------------------------
+// Découverte du serveur : question diffusée sur le réseau local, le serveur
+// Node.js répond « SMARTHOME_SERVER <port MQTT> ». Bloque 0,6 s au plus.
+// ---------------------------------------------------------------------
+bool discoverServer() {
+  WiFiUDP udp;
+  if (!udp.begin(DISCOVERY_PORT + 1)) return false;
+  IPAddress targets[] = { WiFi.broadcastIP(), IPAddress(255, 255, 255, 255) };
+  for (IPAddress& ip : targets) {
+    udp.beginPacket(ip, DISCOVERY_PORT);
+    udp.print("SMARTHOME_DISCOVER");
+    udp.endPacket();
+  }
+  unsigned long t0 = millis();
+  while (millis() - t0 < 600) {
+    if (udp.parsePacket() > 0) {
+      char buf[48] = {0};
+      udp.read(buf, sizeof(buf) - 1);
+      int port = 0;
+      if (sscanf(buf, "SMARTHOME_SERVER %d", &port) == 1 && port > 0 && port < 65536) {
+        String ip = udp.remoteIP().toString();
+        if (ip != mqttHost || port != mqttPort) {
+          strlcpy(mqttHost, ip.c_str(), sizeof(mqttHost));
+          mqttPort = port;
+          Preferences p;                       // gardé en secours pour le prochain démarrage
+          p.begin("net", false);
+          p.putString("host", mqttHost);
+          p.end();
+          Serial.printf("[DECOUVERTE] serveur SmartHome trouvé : %s:%d\n", mqttHost, mqttPort);
+        }
+        udp.stop();
+        return true;
+      }
+    }
+    delay(10);
+  }
+  udp.stop();
+  Serial.printf("[DECOUVERTE] pas de réponse, essai avec l'IP enregistrée %s\n", mqttHost);
+  return false;
+}
 
 // ---------------------------------------------------------------------
 // Connexions (non bloquantes)
@@ -748,7 +831,9 @@ void taskConnect() {
     return;
   }
   if (!mqtt.connected()) {
-    Serial.printf("[MQTT] connexion à %s:%d...\n", mqttHost, MQTT_PORT);
+    discoverServer();
+    mqtt.setServer(mqttHost, mqttPort);
+    Serial.printf("[MQTT] connexion à %s:%d...\n", mqttHost, mqttPort);
     // testament : le serveur saura que la carte a disparu
     // identifiants obligatoires : le broker refuse les connexions anonymes
     if (mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, mqttPass, T_STATUS, 1, true, "offline")) {
@@ -781,6 +866,7 @@ void printTableau() {
   if (MOD_PORTAIL)   Serial.printf(" | portail %s", st.gateOpen ? "ouvert" : "fermé");
   if (MOD_ARROSAGE)  Serial.printf(" | sol %d%% pompe %s", s.soil, st.waterPump ? "ON" : "off");
   if (MOD_POUBELLE)  Serial.printf(" | poubelle %d%%", s.bin);
+  if (MOD_COUVERCLE) Serial.printf(" | couvercle %s", st.binLidOpen ? "ouvert" : "fermé");
   if (MOD_WIFI)      Serial.printf(" | MQTT %s", mqtt.connected() ? "connecté" : "déconnecté");
   if ((millis() - bootMs) < WARMUP_MS) Serial.print(" | chauffe en cours");
   Serial.println();
@@ -831,6 +917,14 @@ void setup() {
     gateServo.write(SERVO_CLOSED_DEG);
   }
 
+  if (MOD_COUVERCLE) {
+    ESP32PWM::allocateTimer(1);
+    binServo.setPeriodHertz(50);
+    binServo.attach(PIN_SERVO_BIN, 500, 2400);
+    binLidAngle = binLidTarget = BIN_LID_CLOSED_DEG;
+    binServo.write(BIN_LID_CLOSED_DEG);
+  }
+
   if (!MOD_WIFI) {
     Serial.println("Mode autonome : pas de Wi-Fi ni de serveur (MOD_WIFI = 0)");
     Serial.println("Chauffe du MQ-2 et stabilisation du PIR : 60 s");
@@ -841,10 +935,10 @@ void setup() {
   WiFi.setAutoReconnect(true);
 #if USE_WIFIMANAGER
   pinMode(PIN_WIFI_RESET, INPUT_PULLUP);
-  wmHost.setValue(mqttHost, sizeof(mqttHost) - 1);
   wm.addParameter(&wmHost);
   wm.addParameter(&wmPass);
-  wm.setSaveParamsCallback(onPortalSave);
+  wm.setSaveParamsCallback(onPortalSave);   // bouton Save de la page « Setup »
+  wm.setSaveConfigCallback(onPortalSave);   // Save de « Configure WiFi », une fois le Wi-Fi connecté
   wm.setTitle("SmartHome");
   wm.setConfigPortalBlocking(false);   // la maison continue de tourner pendant la configuration
   wm.setConfigPortalTimeout(300);      // portail fermé après 5 min sans visite (on réessaie le Wi-Fi)
@@ -861,8 +955,7 @@ void setup() {
 #endif
   configTzTime(TZ_INFO, NTP_SERVER);
 
-  mqtt.setServer(mqttHost, MQTT_PORT);
-  Serial.printf("[MQTT] serveur %s:%d\n", mqttHost, MQTT_PORT);
+  mqtt.setServer(mqttHost, mqttPort);
   mqtt.setCallback(onMqttMessage);
   mqtt.setBufferSize(1024);
   mqtt.setSocketTimeout(2);        // limite le blocage si le serveur ne répond pas
@@ -879,6 +972,7 @@ void loop() {
   if (MOD_ARROSAGE && now - tWater >= 1000) { tWater = now; taskWater(); }
   if (MOD_POUBELLE && now - tBin   >= 2000) { tBin = now;   taskBin(); }
   if (SERIAL_TABLEAU && now - tSerial >= 5000) { tSerial = now; printTableau(); }
+  if (MOD_COUVERCLE) taskBinLid(now);
 
   // fermeture automatique du portail
   if (MOD_PORTAIL && st.gateOpen && !st.fire && now - gateOpenedMs >= GATE_AUTO_CLOSE_MS) {

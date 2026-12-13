@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import dgram from 'node:dgram';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import mqtt from 'mqtt';
@@ -12,7 +13,7 @@ import mqtt from 'mqtt';
 const serverDir = path.resolve(import.meta.dirname, '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-srv-'));
 const PASSWORD = 'Vert-Cyan-2026';
-let PORT, MQTT_PORT, proc, base;
+let PORT, MQTT_PORT, DISCOVERY_PORT, proc, base;
 
 const freePort = () => new Promise(res => {
   const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => res(p)); });
@@ -22,7 +23,7 @@ function start() {
   return new Promise((resolve, reject) => {
     proc = spawn(process.execPath, ['server.js'], {
       cwd: serverDir,
-      env: { ...process.env, PORT, MQTT_PORT, DB_FILE: path.join(tmp, 'db.sqlite'),
+      env: { ...process.env, PORT, MQTT_PORT, DISCOVERY_PORT, DB_FILE: path.join(tmp, 'db.sqlite'),
              SECRETS_FILE: path.join(tmp, 'secrets.json'), ADMIN_PASSWORD: PASSWORD,
              ENV_FILE: path.join(tmp, 'absent.env'),
              TELEGRAM_TOKEN: '', TELEGRAM_CHAT_ID: '' },
@@ -37,7 +38,7 @@ function start() {
 const stop = () => new Promise(res => { proc.once('exit', res); proc.kill(); });
 
 before(async () => {
-  PORT = await freePort(); MQTT_PORT = await freePort();
+  PORT = await freePort(); MQTT_PORT = await freePort(); DISCOVERY_PORT = await freePort();
   base = `http://localhost:${PORT}`;
   await start();
 });
@@ -184,6 +185,18 @@ test('lampes (bêta) : toutes les lampes d\'un coup, 4 commandes « set » relay
   await dev.publishAsync('smarthome/state', JSON.stringify({}));
   await new Promise(r => setTimeout(r, 200));
   dev.end(true);
+});
+
+test('découverte : le serveur répond à SMARTHOME_DISCOVER avec son port MQTT, ignore le reste', async () => {
+  const sock = dgram.createSocket('udp4');
+  await new Promise(r => sock.bind(0, r));
+  const replies = [];
+  sock.on('message', m => replies.push(m.toString()));
+  sock.send('BONJOUR', Number(DISCOVERY_PORT), '127.0.0.1');
+  sock.send('SMARTHOME_DISCOVER', Number(DISCOVERY_PORT), '127.0.0.1');
+  await new Promise(r => setTimeout(r, 300));
+  sock.close();
+  assert.deepEqual(replies, [`SMARTHOME_SERVER ${MQTT_PORT}`]);
 });
 
 test('journal : les événements de connexion sont réservés aux administrateurs', async () => {

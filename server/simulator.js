@@ -40,12 +40,12 @@ const env = { temp: 27, hum: 60, light: 70, gas: 400, soil: 45, bin: 30,
 
 const st = {
   lamp_salon: false, lamp_cuisine: false, lamp_chambre: false, lamp_ext: false,
-  fan: false, water_pump: false, fire_pump: false, gate: 'closed',
+  fan: false, water_pump: false, fire_pump: false, gate: 'closed', bin_lid: 'closed',
   modes: { lights: 'auto', ext: 'auto', fan: 'auto', water: 'auto' },
   scenario: 'home', armed: false,
   alarms: { fire: false, gas: false, intrusion: false },
   // le simulateur joue une maison complète : tous les modules sont installés
-  modules: { eclairage: true, climat: true, gaz: true, incendie: true, intrusion: true, portail: true, arrosage: true, poubelle: true },
+  modules: { eclairage: true, climat: true, gaz: true, incendie: true, intrusion: true, portail: true, arrosage: true, poubelle: true, couvercle: true },
 };
 
 const pub = (topic, obj, retain = false) =>
@@ -66,6 +66,17 @@ function setGate(open, source) {
   }
   clearTimeout(gateTimer);
   if (open) gateTimer = setTimeout(() => { setGate(false, 'auto'); pushState(); }, 10000);
+}
+
+let binTimer = null;
+function setBinLid(open, source) {
+  const want = open ? 'open' : 'closed';
+  if (st.bin_lid !== want) {
+    st.bin_lid = want;
+    event(open ? 'bin_open' : 'bin_close', 'info', open ? 'Poubelle ouverte' : 'Poubelle fermée', source);
+  }
+  clearTimeout(binTimer);
+  if (open) binTimer = setTimeout(() => { setBinLid(false, 'auto'); pushState(); }, 10000);
 }
 
 client.on('connect', () => {
@@ -93,6 +104,7 @@ client.on('message', (topic, buf) => {
       break;
     case 'mode': st.modes[m.target] = m.value; break;
     case 'gate': setGate(m.value === 'open', 'app'); break;
+    case 'bin': setBinLid(m.value === 'open', 'app'); break;
     case 'water': if (!st.alarms.fire) { st.water_pump = true; event('water_start', 'info', 'Arrosage lancé depuis l\'application', 'app'); } break;
     case 'ack':
       if (st.alarms.intrusion) { st.alarms.intrusion = false; event('intrusion_ack', 'info', `Alarme intrusion acquittée par ${m.by}`, 'app'); }

@@ -54,7 +54,7 @@
       <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>SMARTHOME</div>
       <nav>
         <button class="nav-item" data-tab="dash"><i data-icon="home"></i><span>Accueil</span></button>
-        <button class="nav-item" data-tab="lamps"><i data-icon="bulb"></i><span>Lampes</span><b class="beta">Bêta</b></button>
+        <button class="nav-item" data-tab="lamps"><i data-icon="sliders"></i><span>Pilotage</span><b class="beta">Bêta</b></button>
         <button class="nav-item" data-tab="alerts"><i data-icon="bell"></i><span>Alarmes</span><b class="count hidden" data-alert-count>0</b></button>
         <button class="nav-item" data-tab="history"><i data-icon="chart"></i><span>Historique</span></button>
         <button class="nav-item" data-tab="settings"><i data-icon="cog"></i><span>Réglages</span></button>
@@ -171,21 +171,19 @@
       </section>
 
       <!-- ---------- Lampes (bêta) ---------- -->
-      <section id="view-lamps" class="view hidden" aria-label="Lampes">
+      <section id="view-lamps" class="view hidden" aria-label="Pilotage">
         <div class="page-head">
-          <div><div class="label">Éclairage · bêta</div><h1>Lampes</h1></div>
+          <div><div class="label">Bêta</div><h1>Pilotage</h1></div>
           <span class="chip" data-online-chip><span class="dot"></span><span>–</span></span>
         </div>
         <div class="strip warn hidden" data-offline-strip>
-          <i data-icon="wifiOff"></i><div class="grow"><b>La maison est hors ligne.</b> Les lampes ne peuvent pas être commandées.</div>
+          <i data-icon="wifiOff"></i><div class="grow"><b>La maison est hors ligne.</b> Les commandes sont désactivées.</div>
         </div>
         <div class="card" data-ctl data-module="eclairage">
           <div class="card-head">
             <div class="label"><i data-icon="bulb"></i><span data-lamps-count>– / 4 allumées</span></div>
-            <div class="lamp-all">
-              <button class="btn sm primary" data-lamps-all="on">Tout allumer</button>
-              <button class="btn sm" data-lamps-all="off">Tout éteindre</button>
-            </div>
+            <div class="all-toggle"><span>Toutes les lampes</span>
+              <button class="switch" role="switch" aria-checked="false" aria-label="Toutes les lampes" data-lamps-all></button></div>
           </div>
           <div class="lamp-grid">
             <button class="lamp-tile" role="switch" aria-checked="false" aria-label="Lampe salon" data-set="lamp_salon"><i data-icon="bulb"></i><b>Salon</b><span class="mono">GPIO 16</span><span class="state"></span></button>
@@ -193,7 +191,15 @@
             <button class="lamp-tile" role="switch" aria-checked="false" aria-label="Lampe chambre" data-set="lamp_chambre"><i data-icon="bulb"></i><b>Chambre</b><span class="mono">GPIO 21</span><span class="state"></span></button>
             <button class="lamp-tile" role="switch" aria-checked="false" aria-label="Éclairage extérieur" data-set="lamp_ext"><i data-icon="sun"></i><b>Cour</b><span class="mono">GPIO 22</span><span class="state"></span></button>
           </div>
-          <p class="card-note"><i data-icon="info" class="sm"></i><span>Une commande passe l'éclairage en mode manuel. Pour revenir à l'automatique (LDR) : Accueil, carte Éclairage, bouton Auto.</span></p>
+          <div class="row"><div class="lhs"><i data-icon="sun"></i><div><div class="name">Automatique (photorésistance G34)</div><div class="hint" data-light-now>–</div></div></div>
+            <button class="switch" role="switch" aria-checked="false" aria-label="Éclairage automatique" data-lights-auto></button></div>
+          <p class="card-note"><i data-icon="info" class="sm"></i><span>En automatique, les lampes s'allument quand il fait sombre. Cliquer sur une lampe repasse en manuel : réactivez Automatique pour rendre la main au capteur.</span></p>
+        </div>
+
+        <div class="card" data-ctl data-module="couvercle">
+          <div class="card-head"><div class="label"><i data-icon="bin"></i>Poubelle</div><span class="chip" data-bin-lid>–</span></div>
+          <div class="row"><div class="lhs"><i data-icon="trash"></i><div><div class="name">Couvercle</div><div class="hint">Se referme seul après 10 s</div></div></div>
+            <button class="btn primary" data-bin-toggle data-next="open">Ouvrir</button></div>
         </div>
       </section>
 
@@ -295,7 +301,7 @@
 
     <nav class="tabbar" aria-label="Navigation">
       <button class="tab" data-tab="dash"><i data-icon="home"></i>Accueil</button>
-      <button class="tab" data-tab="lamps"><i data-icon="bulb"></i>Lampes<b class="beta">β</b></button>
+      <button class="tab" data-tab="lamps"><i data-icon="sliders"></i>Pilotage<b class="beta">β</b></button>
       <button class="tab" data-tab="alerts"><i data-icon="bell"></i>Alarmes<b class="count hidden" data-alert-count>0</b></button>
       <button class="tab" data-tab="history"><i data-icon="chart"></i>Données</button>
       <button class="tab" data-tab="settings"><i data-icon="cog"></i>Réglages</button>

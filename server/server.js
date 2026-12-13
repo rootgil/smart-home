@@ -7,6 +7,7 @@
 import './security/loadEnv.js';   // server/.env, avant tout le reste
 import fs from 'node:fs';
 import net from 'node:net';
+import dgram from 'node:dgram';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
@@ -25,6 +26,7 @@ import { securityHeaders, requireSameOrigin, sameOrigin, SqliteSessionStore } fr
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HTTP_PORT = Number(process.env.PORT || 3002);
 const MQTT_PORT = Number(process.env.MQTT_PORT || 1883);
+const DISCOVERY_PORT = Number(process.env.DISCOVERY_PORT || 1885);
 
 // ---------------------------------------------------------------------
 // Secrets (générés au premier démarrage, voir security/secrets.js)
@@ -64,6 +66,18 @@ const broker = await Aedes.createBroker();
 setupMqttSecurity(broker, secrets, msg => console.warn(msg));
 net.createServer(broker.handle).listen(MQTT_PORT, () =>
   console.log(`Broker MQTT en écoute sur le port ${MQTT_PORT} (authentification obligatoire)`));
+
+// Découverte automatique : l'ESP32 diffuse « SMARTHOME_DISCOVER » sur le réseau local,
+// le serveur répond avec son port MQTT ; la carte en déduit l'IP du serveur (plus d'IP à saisir).
+// Ne révèle que la présence du serveur et son port : l'accès MQTT reste protégé par mot de passe.
+const discovery = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+discovery.on('message', (msg, rinfo) => {
+  if (msg.length > 64 || msg.toString().trim() !== 'SMARTHOME_DISCOVER') return;
+  discovery.send(`SMARTHOME_SERVER ${MQTT_PORT}`, rinfo.port, rinfo.address);
+});
+discovery.on('error', e => console.warn(`[DÉCOUVERTE] désactivée (${e.message}) : saisir l'IP du serveur dans l'ESP32`));
+discovery.bind(DISCOVERY_PORT, () =>
+  console.log(`Découverte automatique en écoute (UDP ${DISCOVERY_PORT}) : l'ESP32 trouve ce serveur tout seul`));
 
 function mqttPublish(topic, obj, retain = false) {
   broker.publish({ topic, payload: Buffer.from(JSON.stringify(obj)), qos: 1, retain }, () => {});
@@ -324,6 +338,7 @@ function buildCommand(c) {
       return ['lights', 'ext', 'fan', 'water'].includes(c.target) && ['auto', 'manual'].includes(c.value)
         ? { action: 'mode', target: c.target, value: c.value } : null;
     case 'gate':  return ['open', 'close'].includes(c.value) ? { action: 'gate', value: c.value } : null;
+    case 'bin':   return ['open', 'close'].includes(c.value) ? { action: 'bin', value: c.value } : null;
     case 'water': return { action: 'water' };
     case 'ack':   return { action: 'ack' };
     default:      return null;
@@ -335,18 +350,21 @@ function describe(c) {
     case 'set':   return `${LABELS[c.target]} ${c.value ? 'allumé(e)' : 'éteint(e)'}`;
     case 'mode':  return `${LABELS[c.target]} en mode ${c.value === 'auto' ? 'automatique' : 'manuel'}`;
     case 'gate':  return c.value === 'open' ? 'Ouverture du portail' : 'Fermeture du portail';
+    case 'bin':   return c.value === 'open' ? 'Ouverture de la poubelle' : 'Fermeture de la poubelle';
     case 'water': return 'Arrosage lancé';
     case 'ack':   return 'Alarme intrusion acquittée';
   }
 }
 
 // Module de la maison nécessaire à une commande (cf. MOD_* dans config.h de l'ESP32).
-const MODULE_NAMES = { eclairage: 'Éclairage (M2)', climat: 'Climat (M3)', portail: 'Portail (M7)', arrosage: 'Arrosage (M8)' };
+const MODULE_NAMES = { eclairage: 'Éclairage (M2)', climat: 'Climat (M3)', portail: 'Portail (M7)', arrosage: 'Arrosage (M8)',
+                       couvercle: 'Couvercle de poubelle (M9)' };
 function moduleFor(c) {
   if (LAMPS.includes(c.target) || c.target === 'lights' || c.target === 'ext') return 'eclairage';
   if (c.target === 'fan') return 'climat';
   if (c.target === 'water_pump' || c.target === 'water' || c.action === 'water') return 'arrosage';
   if (c.action === 'gate') return 'portail';
+  if (c.action === 'bin') return 'couvercle';
   return null;
 }
 // Un module absent n'est refusé que si la carte publie la liste de ses modules

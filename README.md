@@ -101,7 +101,7 @@ N'utilisez pas le simulateur et l'ESP32 en même temps.
    - la valeur du MQ-2 au repos, pour régler le seuil gaz (laisser une bonne marge).
 4. Wi-Fi et serveur, avec WiFiManager (`USE_WIFIMANAGER 1`, réglage par défaut) : rien à recompiler.
    - Au premier démarrage, l'ESP32 crée le Wi-Fi **SmartHome-Config** (mot de passe `WM_AP_PASS` dans `config.h`). Connectez un téléphone à ce Wi-Fi ; la page s'ouvre seule (sinon <http://192.168.4.1>).
-   - *Configure WiFi* : choisissez le réseau (2,4 GHz uniquement), son mot de passe, l'**IP du serveur** (`ipconfig` sur l'ordinateur) et le **mot de passe MQTT** (`MQTT_PASS` affiché par le serveur au premier démarrage). *Save*.
+   - *Configure WiFi* : choisissez le réseau (2,4 GHz uniquement) et son mot de passe, puis *Save*. Les champs IP et mot de passe MQTT restent vides : l'ESP32 **trouve le serveur tout seul** (découverte UDP, port 1885) et le mot de passe MQTT vient de `secrets.h` (même valeur que `MQTT_DEVICE_PASSWORD` dans `server/.env`, fichiers jamais publiés).
    - Ces réglages sont gardés dans la carte. Pour changer de réseau : maintenir **BOOT 5 s**, carte démarrée ; le portail se rouvre.
    - La maison continue de tourner (sécurité comprise) pendant la configuration.
    - Sans WiFiManager (`USE_WIFIMANAGER 0`) : renseignez `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_HOST` et `MQTT_PASS` dans `config.h`.
@@ -123,9 +123,12 @@ La maison se monte et se teste une fonction à la fois (ordre du fichier de suiv
 
 Un module à `0` n'est pas lu (pas de fausse alarme sur une broche en l'air), n'envoie pas de mesure et apparaît **« Non installé »** dans l'application ; le serveur refuse ses commandes (erreur 409). `MOD_WIFI 0` fait tourner la maison seule, sans serveur.
 
-## Page Lampes (bêta)
+## Page Pilotage (bêta)
 
-Menu **Lampes** de l'application : une tuile par lampe (salon, cuisine, chambre, cour) et les boutons *Tout allumer* / *Tout éteindre* (route `POST /api/lamps`, relayée en 4 commandes `set` sur `smarthome/cmd`). Nécessite `MOD_ECLAIRAGE 1`. Une commande passe l'éclairage en mode manuel.
+Menu **Pilotage** de l'application :
+
+- **Lampes** : une tuile par lampe (salon, cuisine, chambre, cour) et un interrupteur *Toutes les lampes* (route `POST /api/lamps`, relayée en 4 commandes `set`). Nécessite `MOD_ECLAIRAGE 1`. Une commande passe l'éclairage en mode manuel.
+- **Poubelle** : bouton *Ouvrir* / *Fermer* du couvercle (commande `{ "action": "bin", "value": "open" | "close" }`), refermeture automatique après 10 s. Nécessite `MOD_COUVERCLE 1` ; servo sur G13 (`PIN_SERVO_BIN`), angles `BIN_LID_*` dans `config.h`. G13 est aussi la broche du portail : les deux modules ne peuvent pas être actifs ensemble sur G13.
 
 ## Sujets MQTT
 

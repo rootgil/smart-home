@@ -5,20 +5,33 @@
 #pragma once
 
 // ---------- Réseau ----------
+// Secrets (Wi-Fi, mot de passe MQTT) : dans secrets.h, même dossier, jamais publié sur Git
+#if __has_include("secrets.h")
+#include "secrets.h"
+#endif
+#ifndef WIFI_SSID
 #define WIFI_SSID      "NOM_DU_WIFI"
 #define WIFI_PASSWORD  "MOT_DE_PASSE_WIFI"
+#endif
 
 // Adresse IP de l'ordinateur qui fait tourner le serveur Node.js
 // (commande ipconfig sous Windows, ip a sous Linux, ifconfig sous macOS)
+// Plus besoin de la renseigner : l'ESP32 trouve le serveur tout seul sur le
+// réseau local (découverte UDP, port DISCOVERY_PORT). Cette IP ne sert que
+// si la découverte échoue (pare-feu, réseau qui bloque la diffusion).
 #define MQTT_HOST      "192.168.1.50"
 #define MQTT_PORT      1883
+#define DISCOVERY_PORT 1885
 #define MQTT_CLIENT_ID "smarthome-esp32"
 
 // Identifiants MQTT (obligatoires : le broker refuse les connexions anonymes).
 // Le mot de passe est affiché dans la console du serveur au premier démarrage,
 // et se trouve dans server/secrets.json (clé mqttDevicePassword).
 #define MQTT_USER      "esp32"
+// Le mot de passe est rangé dans secrets.h (voir plus haut).
+#ifndef MQTT_PASS
 #define MQTT_PASS      "A_RECOPIER_DEPUIS_LA_CONSOLE"
+#endif
 
 // ---------- WiFiManager : Wi-Fi configuré depuis un téléphone ----------
 // 1 = au premier démarrage (ou si le Wi-Fi enregistré a disparu), l'ESP32 crée
@@ -44,7 +57,7 @@
 // laissez 0 sinon. Un module à 0 n'est pas lu, ne déclenche aucune alarme
 // et apparaît « Non installé » dans l'application.
 // Ordre conseillé (fichier de suivi Excel) : M2 → M9.
-#define MOD_ECLAIRAGE  0   // M2 : LDR + LED salon, cuisine, chambre, cour
+#define MOD_ECLAIRAGE  1   // M2 : LDR + LED salon, cuisine, chambre, cour
 #define MOD_CLIMAT     0   // M3 : DHT11 + relais ventilateur
 #define MOD_GAZ        0   // M4 : MQ-2 (buzzer et LED rouge toujours actifs)
 #define MOD_INCENDIE   0   // M5 : capteur de flamme + relais pompe d'extinction
@@ -52,6 +65,7 @@
 #define MOD_PORTAIL    0   // M7 : RFID RC522 + servo + LED verte
 #define MOD_ARROSAGE   0   // M8 : capteur de sol + relais pompe d'arrosage
 #define MOD_POUBELLE   0   // M9 : HC-SR04
+#define MOD_COUVERCLE  1   // M9 bis : servo du couvercle de la poubelle (bouton de l'application)
 #define MOD_WIFI       1   // M10 : 0 = maison autonome, sans Wi-Fi ni serveur
 
 // Affiche toutes les 5 s les mesures des modules actifs dans le moniteur série
@@ -96,6 +110,15 @@
 
 // Le module flamme met DO à LOW quand il voit une flamme.
 #define FLAME_ACTIVE_LOW true
+
+// ---------- Couvercle de la poubelle (servo) ----------
+// Même broche que le portail (G13) : toutes les autres sorties sont prises.
+// MOD_PORTAIL et MOD_COUVERCLE ne peuvent donc pas valoir 1 en même temps sur G13.
+#define PIN_SERVO_BIN          13
+#define BIN_LID_CLOSED_DEG     180      // bras horizontal (réglé sur la maquette)
+#define BIN_LID_OPEN_DEG       110
+#define BIN_LID_STEP_MS        3        // ms par degré : mouvement doux (0 = instantané)
+#define BIN_LID_AUTO_CLOSE_MS  10000UL  // se referme seul après 10 s
 
 // ---------- Portail ----------
 #define SERVO_CLOSED_DEG   0
