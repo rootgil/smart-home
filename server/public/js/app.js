@@ -369,7 +369,7 @@ function renderState(prev) {
   $$('[data-scenario]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scenario === s.scenario)));
 
   setChip($('[data-armed]'), s.armed ? 'warn' : 'ok', s.armed ? 'Armée' : 'Désarmée');
-  const ALARM_TXT = { fire: 'Incendie', gas: 'Fuite', intrusion: 'Intrusion' };
+  const ALARM_TXT = { fire: 'Incendie', gas: 'Fumée ou gaz', intrusion: 'Intrusion' };
   const active = [];
   for (const k of ['fire', 'gas', 'intrusion']) {
     const on = !!s.alarms?.[k];
@@ -463,7 +463,7 @@ async function loadAlerts() {
 // la plateforme sonne aussi, une fois par alarme, même si l'alerte est arrivée avant.
 const ringing = new Set();
 function ringForActiveAlarms(alarms) {
-  const TXT = { fire: 'Incendie en cours dans la maison', gas: 'Fumée ou gaz détecté dans la maison', intrusion: 'Intrusion en cours dans la maison' };
+  const TXT = { fire: 'Incendie en cours dans la maison', gas: 'Détection de fumée ou de gaz dans la maison (MQ-2)', intrusion: 'Intrusion en cours dans la maison' };
   for (const k of Object.keys(TXT)) {
     if (!alarms[k]) { ringing.delete(k); continue; }   // alarme terminée : pourra resonner la prochaine fois
     if (ringing.has(k) || document.querySelector('dialog.dlg.critical[open]')) continue;
