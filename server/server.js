@@ -219,7 +219,26 @@ const sessionMiddleware = session({
 app.use(express.json({ limit: '10kb' }));
 app.use(sessionMiddleware);
 app.use('/api', requireSameOrigin);
-app.use(express.static(path.join(here, 'public')));
+// ---------------------------------------------------------------------
+// Site vitrine (dossier landing/ à la racine du projet) servi sur « / » ;
+// l'application est sur « /app » (bouton Connexion de la landing).
+// La landing n'a AUCUN script : on autorise seulement ses styles écrits
+// dans le HTML (style-src 'unsafe-inline'), le reste de la CSP est identique.
+// Liste blanche des fichiers servis : rien d'autre du dossier n'est exposé.
+// ---------------------------------------------------------------------
+const landingDir = path.join(here, '..', 'landing');
+const LANDING_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+  "font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const LANDING_FILES = /^\/(index\.html|demo\.html|fonts\/[a-z0-9-]+\.woff2)?$/;
+const landingStatic = express.static(landingDir, { index: 'index.html' });
+app.use((req, res, next) => {
+  if (!LANDING_FILES.test(req.path) || !fs.existsSync(landingDir)) return next();
+  res.setHeader('Content-Security-Policy', LANDING_CSP);
+  landingStatic(req, res, next);
+});
+app.get(['/app', '/app/'], (req, res) => res.sendFile(path.join(here, 'public', 'index.html')));
+app.get('/', (req, res) => res.redirect('/app'));   // sans dossier landing : directement l'application
+app.use(express.static(path.join(here, 'public'), { index: false }));
 // Bibliothèques servies en local : l'application marche sans Internet
 app.use('/vendor', express.static(path.join(here, 'node_modules/chart.js/dist')));
 app.use('/vendor/fonts/space-grotesk', express.static(path.join(here, 'node_modules/@fontsource/space-grotesk/files')));

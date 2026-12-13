@@ -10,6 +10,7 @@ Le brochage, le câblage et l'architecture sont détaillés dans le dossier tech
 SmartHome/
 ├── SECURITY.md               sécurité du logiciel
 ├── docs/CHARTE.md            identité visuelle
+├── landing/                 site vitrine statique : index.html (services), demo.html (démonstration)
 ├── firmware/
 │   ├── smarthome_esp32/      programme final de l'ESP32
 │   │   ├── config.h          Wi-Fi, IP du serveur, identifiants MQTT, brochage, seuils

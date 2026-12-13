@@ -199,6 +199,32 @@ test('découverte : le serveur répond à SMARTHOME_DISCOVER avec son port MQTT,
   assert.deepEqual(replies, [`SMARTHOME_SERVER ${MQTT_PORT}`]);
 });
 
+test('poubelle : ouverture relayée, refusée si le couvercle n\'est pas installé', async () => {
+  const secrets = JSON.parse(fs.readFileSync(path.join(tmp, 'secrets.json'), 'utf8'));
+  const dev = mqtt.connect(`mqtt://localhost:${MQTT_PORT}`, { username: 'esp32', password: secrets.mqttDevicePassword, reconnectPeriod: 0 });
+  await new Promise((res, rej) => { dev.on('connect', res); dev.on('error', rej); });
+  await dev.subscribeAsync('smarthome/cmd');
+  await dev.publishAsync('smarthome/status', 'online');
+  await dev.publishAsync('smarthome/state', JSON.stringify({ modules: { couvercle: true } }));
+  await new Promise(r => setTimeout(r, 200));
+  const got = new Promise(res => dev.on('message', (t, p) => res(JSON.parse(p.toString()))));
+  const cookie = cookieOf(await login('admin', PASSWORD));
+  const send = body => fetch(`${base}/api/command`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body),
+  });
+  assert.equal((await send({ action: 'bin', value: 'casser' })).status, 400);
+  assert.equal((await send({ action: 'bin', value: 'open' })).status, 200);
+  assert.deepEqual(await got, { action: 'bin', value: 'open', by: 'admin' });
+  await dev.publishAsync('smarthome/state', JSON.stringify({ modules: { couvercle: false } }));
+  await new Promise(r => setTimeout(r, 200));
+  const refused = await send({ action: 'bin', value: 'open' });
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /Couvercle de poubelle/);
+  await dev.publishAsync('smarthome/state', JSON.stringify({}));
+  await new Promise(r => setTimeout(r, 200));
+  dev.end(true);
+});
+
 test('journal : les événements de connexion sont réservés aux administrateurs', async () => {
   const admin = cookieOf(await login('admin', PASSWORD));
   const get = (cookie) => fetch(`${base}/api/history/actions`, { headers: { Cookie: cookie } }).then(r => r.json());

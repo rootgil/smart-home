@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07090d">
+<meta name="description" content="Démonstration des fonctionnalités de la maquette SmartHome sur ESP32 : le geste à faire et le résultat attendu pour chaque fonction.">
+<title>SmartHome · démonstration des fonctionnalités</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:'Space Grotesk';font-weight:400;font-display:swap;src:url(fonts/space-grotesk-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-weight:500;font-display:swap;src:url(fonts/space-grotesk-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-weight:600;font-display:swap;src:url(fonts/space-grotesk-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:'Space Grotesk';font-weight:700;font-display:swap;src:url(fonts/space-grotesk-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-weight:400;font-display:swap;src:url(fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-weight:500;font-display:swap;src:url(fonts/jetbrains-mono-latin-500-normal.woff2) format('woff2')}
+html{scroll-behavior:smooth}
+body{margin:0;background:#07090d}
+a{color:#38bdf8}a:hover{color:#7dd3fc}
+.mono{font-family:'JetBrains Mono',ui-monospace,Consolas,monospace}
+@media(max-width:700px){header nav>div>a:not(:last-child){display:none}}
+</style>
+</head>
+<body>
+<div style="font-family: 'Space Grotesk', system-ui, sans-serif; color: #e3edf5; background-color: #07090d; background-image: linear-gradient(rgba(56,189,248,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(56,189,248,.045) 1px, transparent 1px); background-size: 24px 24px">
+
+<header style="border-bottom: 1px solid #1d2632; background: rgba(7,9,13,.94)">
+<nav style="max-width: 1240px; margin: 0 auto; padding: 20px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px">
+<a href="index.html" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #e3edf5; font-weight: 700; letter-spacing: .14em; font-size: 15px">
+<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5 27.5 10v12L16 28.5 4.5 22V10L16 3.5Z" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"></path><path d="M11 17.5 16 13.5l5 4V22H11v-4.5Z" fill="#38bdf8"></path></svg>SMARTHOME</a>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 28px; font-size: 14px; font-weight: 500">
+<a href="#avant" style="color: #7d8a99; text-decoration: none">Avant la démo</a>
+<a href="#deroule" style="color: #7d8a99; text-decoration: none">Déroulé</a>
+<a href="#suite" style="color: #7d8a99; text-decoration: none">Prochaines étapes</a>
+<a href="index.html" style="color: #7d8a99; text-decoration: none">Accueil</a>
+<a href="/app" style="display: inline-flex; align-items: center; min-height: 42px; padding: 0 18px; border-radius: 6px; background: #38bdf8; color: #07090d; font-weight: 600; text-decoration: none">Connexion</a>
+</div>
+</nav>
+</header>
+
+<section style="max-width: 1240px; margin: 0 auto; padding: clamp(48px, 7vw, 80px) 24px clamp(40px, 5vw, 56px); display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-end; justify-content: space-between">
+<div style="flex: 1 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<div style="font-size: 13px; font-weight: 600; color: #38bdf8">Démonstration en direct · maquette ESP32</div>
+<h1 style="margin: 0; font-size: clamp(38px, 6.5vw, 64px); line-height: 1.02; letter-spacing: -.03em; font-weight: 600">Neuf fonctions à montrer, dans l'ordre.</h1>
+<p style="margin: 0; font-size: 18px; line-height: 1.6; color: #9aa7b6; max-width: 600px">Pour chaque fonction : le geste à faire sur la maquette et ce qui doit se passer, sur la maison et dans l'application. Une quinzaine de minutes au total.</p>
+</div>
+<div style="flex: 0 1 380px; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: #1d2632; border: 1px solid #1d2632; border-radius: 14px; overflow: hidden">
+<div style="background: #0d1117; padding: 18px"><div class="mono" style="font-size: clamp(22px, 5vw, 28px); white-space: nowrap">9</div><div style="font-size: 13px; color: #7d8a99">fonctions montrées</div></div>
+<div style="background: #0d1117; padding: 18px"><div class="mono" style="font-size: clamp(22px, 5vw, 28px); white-space: nowrap">5/8</div><div style="font-size: 13px; color: #7d8a99">modules en service</div></div>
+<div style="background: #0d1117; padding: 18px"><div class="mono" style="font-size: clamp(22px, 5vw, 28px); white-space: nowrap">64</div><div style="font-size: 13px; color: #7d8a99">tests serveur au vert</div></div>
+<div style="background: #0d1117; padding: 18px"><div class="mono" style="font-size: clamp(22px, 5vw, 28px); white-space: nowrap">≈ 15 min</div><div style="font-size: 13px; color: #7d8a99">de démonstration</div></div>
+</div>
+</section>
+
+<section id="avant" style="border-top: 1px solid #1d2632; background: #0d1117">
+<div style="max-width: 1240px; margin: 0 auto; padding: 56px 24px; display: flex; flex-wrap: wrap; gap: 40px">
+<h2 style="margin: 0; flex: 1 1 280px; min-width: 0; font-size: clamp(28px, 4vw, 36px); line-height: 1.1; letter-spacing: -.02em; font-weight: 600">Avant que le prof arrive</h2>
+<ol style="flex: 2 1 600px; min-width: 0; margin: 0; padding-left: 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px 32px; font-size: 15px; line-height: 1.5">
+<li>Lancer le serveur (<span class="mono" style="font-size: 13px">npm start</span>) et ouvrir l'application</li>
+<li>Brancher l'ESP32 : la pastille passe à <b>En ligne</b></li>
+<li>Laisser chauffer le MQ-2 au moins 2 minutes</li>
+<li>Ouvrir l'application sur un téléphone et toucher l'écran une fois (son autorisé)</li>
+<li>Pilotage : interrupteur <b>Automatique</b> activé</li>
+<li>Ouvrir le Moniteur série à 115200 bauds, à côté</li>
+</ol>
+</div>
+</section>
+
+<section id="deroule" style="border-top: 1px solid #1d2632">
+<div style="max-width: 1240px; margin: 0 auto; padding: clamp(48px, 7vw, 72px) 24px; display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0 0 16px; font-size: clamp(30px, 4.6vw, 44px); line-height: 1.05; letter-spacing: -.02em; font-weight: 600">Le déroulé</h2>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px; padding: clamp(20px, 3vw, 28px); border: 1px solid #1d2632; border-radius: 14px; background: #0d1117">
+<div style="flex: 0 0 64px"><div class="mono" style="font-size: 32px; color: #38bdf8">01</div></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 22px; font-weight: 600">Connexion et découverte</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.55">Au démarrage, la carte rejoint le Wi-Fi enregistré et trouve le serveur toute seule.</div><div class="mono" style="font-size: 12px; color: #4a5666; margin-top: 4px">ESP32 · WiFiManager · MQTT</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #7d8a99">Geste</div><div style="font-size: 15px; line-height: 1.5">Appuyer sur EN pour redémarrer la carte.</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #34d399">Résultat attendu</div><div style="font-size: 15px; line-height: 1.5">Moniteur : <span class="mono" style="font-size: 13px">serveur SmartHome trouvé</span> puis <span class="mono" style="font-size: 13px">[MQTT] connecté</span>. Application : « Maison en ligne ».</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px; padding: clamp(20px, 3vw, 28px); border: 1px solid #1d2632; border-radius: 14px; background: #0d1117">
+<div style="flex: 0 0 64px"><div class="mono" style="font-size: 32px; color: #38bdf8">02</div></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 22px; font-weight: 600">Éclairage automatique</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.55">La photorésistance décide du jour et de la nuit, les quatre lampes suivent.</div><div class="mono" style="font-size: 12px; color: #4a5666; margin-top: 4px">LDR G34 · LED G16 G17 G21 G22</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #7d8a99">Geste</div><div style="font-size: 15px; line-height: 1.5">Couvrir la photorésistance avec la main, puis l'enlever.</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #34d399">Résultat attendu</div><div style="font-size: 15px; line-height: 1.5">Les 4 LED s'allument, puis s'éteignent. Pilotage : « il fait sombre », 4 / 4 allumées.</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px; padding: clamp(20px, 3vw, 28px); border: 1px solid #1d2632; border-radius: 14px; background: #0d1117">
+<div style="flex: 0 0 64px"><div class="mono" style="font-size: 32px; color: #38bdf8">03</div></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 22px; font-weight: 600">Pilotage à distance</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.55">Chaque lampe, ou toutes d'un coup, depuis le téléphone, en temps réel.</div><div class="mono" style="font-size: 12px; color: #4a5666; margin-top: 4px">Application · page Pilotage</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #7d8a99">Geste</div><div style="font-size: 15px; line-height: 1.5">Toucher une tuile, puis l'interrupteur « Toutes les lampes », puis réactiver « Automatique ».</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #34d399">Résultat attendu</div><div style="font-size: 15px; line-height: 1.5">La LED correspondante réagit en moins d'une seconde ; la photorésistance reprend la main en automatique.</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px; padding: clamp(20px, 3vw, 28px); border: 1px solid #1d2632; border-radius: 14px; background: #0d1117">
+<div style="flex: 0 0 64px"><div class="mono" style="font-size: 32px; color: #38bdf8">04</div></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 22px; font-weight: 600">Climat et ventilation</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.55">Température et humidité en direct, avec courbes ; le ventilateur démarre au seuil.</div><div class="mono" style="font-size: 12px; color: #4a5666; margin-top: 4px">DHT11 G4 · relais G33</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #7d8a99">Geste</div><div style="font-size: 15px; line-height: 1.5">Réglages : baisser « Ventilateur en marche à » sous la température du moment, puis Enregistrer.</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #34d399">Résultat attendu</div><div style="font-size: 15px; line-height: 1.5">Le relais claque, le ventilateur tourne ; Accueil, carte Climat : Ventilateur allumé.</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px; padding: clamp(20px, 3vw, 28px); border: 1px solid #f43f5e; border-radius: 14px; background: #0d1117">
+<div style="flex: 0 0 64px"><div class="mono" style="font-size: 32px; color: #f43f5e">05</div></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 22px; font-weight: 600">Détection de fumée ou de gaz</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.55">Le moment fort : la maison et le téléphone donnent l'alerte, l'appel des pompiers est à un geste.</div><div class="mono" style="font-size: 12px; color: #4a5666; margin-top: 4px">MQ-2 G35 · buzzer G26 · LED G12</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #7d8a99">Geste</div><div style="font-size: 15px; line-height: 1.5">Approcher le gaz d'un briquet éteint, ou la fumée d'une allumette soufflée, du capteur.</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #34d399">Résultat attendu</div><div style="font-size: 15px; line-height: 1.5">Sirène, LED rouge, et sur le téléphone l'alerte qui sonne et vibre avec « Appeler les sapeurs-pompiers (118) ».</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px; padding: clamp(20px, 3vw, 28px); border: 1px solid #f43f5e; border-radius: 14px; background: #0d1117">
+<div style="flex: 0 0 64px"><div class="mono" style="font-size: 32px; color: #f43f5e">06</div></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 22px; font-weight: 600">Incendie</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.55">Le capteur de flamme confirme le feu en 3 secondes : sirène, alerte et pompe d'extinction.</div><div class="mono" style="font-size: 12px; color: #4a5666; margin-top: 4px">Flamme G39 · relais pompe G25</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #7d8a99">Geste</div><div style="font-size: 15px; line-height: 1.5">Tenir la flamme d'un briquet à 20-30 cm du capteur pendant 3 secondes, puis l'éteindre.</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #34d399">Résultat attendu</div><div style="font-size: 15px; line-height: 1.5">Sirène, alerte « Incendie détecté » sur le téléphone avec le 118 ; tout s'arrête 10 s après l'extinction.</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px; padding: clamp(20px, 3vw, 28px); border: 1px solid #1d2632; border-radius: 14px; background: #0d1117">
+<div style="flex: 0 0 64px"><div class="mono" style="font-size: 32px; color: #38bdf8">07</div></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 22px; font-weight: 600">Poubelle sans contact</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.55">L'ultrason repère la main, trois bips, le couvercle s'ouvre et reste ouvert tant qu'on est là.</div><div class="mono" style="font-size: 12px; color: #4a5666; margin-top: 4px">HC-SR04 G5 G18 · servo G13</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #7d8a99">Geste</div><div style="font-size: 15px; line-height: 1.5">Approcher la main à moins de 20 cm, la garder, puis l'éloigner. Ensuite, bouton « Ouvrir » de l'application.</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #34d399">Résultat attendu</div><div style="font-size: 15px; line-height: 1.5">Bip bip bip, ouverture, fermeture au départ de la main ; depuis l'application, fermeture seule après 10 s.</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px; padding: clamp(20px, 3vw, 28px); border: 1px solid #1d2632; border-radius: 14px; background: #0d1117">
+<div style="flex: 0 0 64px"><div class="mono" style="font-size: 32px; color: #38bdf8">08</div></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 22px; font-weight: 600">Sécurité sans réseau</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.55">Les décisions de sécurité sont prises par la carte, pas par le serveur.</div><div class="mono" style="font-size: 12px; color: #4a5666; margin-top: 4px">Décision locale sur l'ESP32</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #7d8a99">Geste</div><div style="font-size: 15px; line-height: 1.5">Arrêter le serveur (Ctrl + C), puis refaire la détection de gaz.</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #34d399">Résultat attendu</div><div style="font-size: 15px; line-height: 1.5">La sirène sonne quand même. L'application affiche « Serveur injoignable » ; on relance le serveur, tout revient.</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px 24px; padding: clamp(20px, 3vw, 28px); border: 1px solid #1d2632; border-radius: 14px; background: #0d1117">
+<div style="flex: 0 0 64px"><div class="mono" style="font-size: 32px; color: #38bdf8">09</div></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 22px; font-weight: 600">Historique et journal</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.55">Tout ce qui vient de se passer est enregistré et horodaté.</div><div class="mono" style="font-size: 12px; color: #4a5666; margin-top: 4px">Node.js · SQLite</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #7d8a99">Geste</div><div style="font-size: 15px; line-height: 1.5">Ouvrir Historique, période 1 h, puis le journal des actions et la page Alarmes.</div></div>
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><div style="font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #34d399">Résultat attendu</div><div style="font-size: 15px; line-height: 1.5">Les courbes de la démo, l'alerte fumée, chaque sonnerie du buzzer et chaque commande, avec l'heure.</div></div>
+</div>
+</div>
+</section>
+
+<section style="border-top: 1px solid #1d2632; background: #0d1117">
+<div style="max-width: 1240px; margin: 0 auto; padding: clamp(44px, 6vw, 64px) 24px; display: flex; flex-direction: column; gap: 24px">
+<h2 style="margin: 0; font-size: clamp(28px, 4vw, 36px); line-height: 1.1; letter-spacing: -.02em; font-weight: 600">Sous le capot</h2>
+<div style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px">
+<div style="flex: 1 1 220px; min-width: 0; background: #07090d; border: 1px solid #1d2632; border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><div class="mono" style="font-size: 12px; color: #38bdf8">Carte</div><div style="font-size: 20px; font-weight: 600">ESP32</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.5">Capteurs, LED, relais, servo, buzzer. Boucle sans blocage, sécurité décidée sur place.</div></div>
+<div style="flex: 0 0 auto; align-self: center; color: #38bdf8" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></div>
+<div style="flex: 1 1 220px; min-width: 0; background: #07090d; border: 1px solid #1d2632; border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><div class="mono" style="font-size: 12px; color: #38bdf8">Réseau</div><div style="font-size: 20px; font-weight: 600">MQTT authentifié</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.5">Mesures toutes les 5 s, commandes, état et événements ; découverte du serveur par UDP.</div></div>
+<div style="flex: 0 0 auto; align-self: center; color: #38bdf8" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></div>
+<div style="flex: 1 1 220px; min-width: 0; background: #07090d; border: 1px solid #1d2632; border-radius: 10px; padding: 20px; display: flex; flex-direction: column; gap: 8px"><div class="mono" style="font-size: 12px; color: #38bdf8">Serveur</div><div style="font-size: 20px; font-weight: 600">Node.js + SQLite</div><div style="font-size: 14px; color: #7d8a99; line-height: 1.5">Broker, base, comptes et application web installable sur téléphone ; 64 tests automatiques.</div></div>
+</div>
+</div>
+</section>
+
+<section id="suite" style="border-top: 1px solid #1d2632">
+<div style="max-width: 1240px; margin: 0 auto; padding: clamp(44px, 6vw, 64px) 24px; display: flex; flex-wrap: wrap; gap: 40px">
+<h2 style="margin: 0; flex: 1 1 280px; min-width: 0; font-size: clamp(28px, 4vw, 36px); line-height: 1.1; letter-spacing: -.02em; font-weight: 600">Prochaines étapes</h2>
+<div style="flex: 2 1 600px; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px">
+<div style="border: 1px solid #1d2632; border-radius: 10px; padding: 18px; background: #0d1117; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 16px; font-weight: 600">Intrusion (M6)</span><span style="padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(251,191,36,.4); background: rgba(251,191,36,.09); color: #fbbf24; font-size: 11px; font-weight: 600">À CÂBLER</span></div><div style="font-size: 14px; color: #7d8a99; line-height: 1.5">Détecteur de mouvement sur G27, armé par les scénarios Absent et Nuit.</div></div>
+<div style="border: 1px solid #1d2632; border-radius: 10px; padding: 18px; background: #0d1117; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 16px; font-weight: 600">Portail à badge (M7)</span><span style="padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(251,191,36,.4); background: rgba(251,191,36,.09); color: #fbbf24; font-size: 11px; font-weight: 600">BROCHES À LIBÉRER</span></div><div style="font-size: 14px; color: #7d8a99; line-height: 1.5">Le lecteur RFID et son servo partagent des broches avec la poubelle.</div></div>
+<div style="border: 1px solid #1d2632; border-radius: 10px; padding: 18px; background: #0d1117; display: flex; flex-direction: column; gap: 6px"><div style="display: flex; justify-content: space-between; align-items: center"><span style="font-size: 16px; font-weight: 600">Arrosage (M8)</span><span style="padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(251,191,36,.4); background: rgba(251,191,36,.09); color: #fbbf24; font-size: 11px; font-weight: 600">À CÂBLER</span></div><div style="font-size: 14px; color: #7d8a99; line-height: 1.5">Capteur de sol sur G36 et pompe sur G32, à calibrer.</div></div>
+</div>
+</div>
+</section>
+
+<footer style="border-top: 1px solid #1d2632; background: #0d1117">
+<div style="max-width: 1240px; margin: 0 auto; padding: 32px 24px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px">
+<div style="display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .14em; font-size: 14px"><svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5 27.5 10v12L16 28.5 4.5 22V10L16 3.5Z" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round"></path><path d="M11 17.5 16 13.5l5 4V22H11v-4.5Z" fill="#38bdf8"></path></svg>SMARTHOME</div>
+<div style="font-size: 13px; color: #7d8a99">Démonstration du TP IoT · Groupe SmartHome · 2026</div>
+</div>
+</footer>
+
+</div>
+</body>
+</html>
