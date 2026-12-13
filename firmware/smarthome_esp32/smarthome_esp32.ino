@@ -6,7 +6,7 @@
 //    - ArduinoJson (Benoit Blanchon) version 7
 //    - DHT sensor library (Adafruit) + Adafruit Unified Sensor
 //    - MFRC522 (GithubCommunity)
-//    - ESP32Servo (Kevin Harrington)
+//    - ESP32Servo (Kevin Harrington)   
 //    - WiFiManager (tzapu), si USE_WIFIMANAGER = 1 dans config.h
 //  Carte : "ESP32 Dev Module" (gestionnaire de cartes Espressif ESP32)
 //
@@ -217,12 +217,17 @@ void applyOutputs() {
   digitalWrite(PIN_LED_RED, alarm || (millis() < redUntilMs));
 }
 
+void shortBeep(unsigned long ms);           // définie plus bas (buzzer)
+
 // Couvercle de la poubelle : fixe l'angle visé, taskBinLid() y va en douceur
 void setBinLid(bool open, const char* source) {
   if (!MOD_COUVERCLE) return;
   if (open) binLidOpenedMs = millis();        // une nouvelle demande prolonge l'ouverture
   if (st.binLidOpen == open) return;
   st.binLidOpen = open;
+#ifdef BIN_BEEP_MS
+  if (open && BIN_BEEP_MS > 0) shortBeep(BIN_BEEP_MS);   // bip : la poubelle s'ouvre
+#endif
   binLidTarget = open ? BIN_LID_OPEN_DEG : BIN_LID_CLOSED_DEG;
   publishEvent(open ? "bin_open" : "bin_close", "info",
                open ? "Poubelle ouverte" : "Poubelle fermée", source);
