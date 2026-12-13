@@ -18,13 +18,19 @@
 #define TZ_INFO        "WAT-1"
 #define NTP_SERVER     "pool.ntp.org"
 
-// ---------- Brochage (voir le dossier technique) ----------
+// ---------- Brochage : ESP32 DevKit 38 broches (dossier d'architecture, fig. 1) ----------
 // Entrées analogiques (ADC1 uniquement : ADC2 ne marche pas avec le Wi-Fi)
 #define PIN_LDR        34
+// Capteur de lumière :
+//   1 = module à 3 broches VCC / GND / DO (LM393, vis bleue) : sortie tout ou rien
+//   0 = LDR seule + résistance 10k : lecture analogique en %
+#define LDR_NUMERIQUE  1
+// Niveau de DO quand il fait SOMBRE (mettez LOW si les LED s'allument en plein jour)
+#define LDR_DO_SOMBRE  HIGH
 #define PIN_MQ2        35   // via pont diviseur 10k / 10k
-#define PIN_SOIL       36   // VP
+#define PIN_SOIL       36   // broche SP (VP)
 // Entrées numériques
-#define PIN_FLAME      39   // VN, sortie DO du module flamme (active à LOW)
+#define PIN_FLAME      39   // broche SN (VN), sortie DO du module flamme (active à LOW)
 #define PIN_DHT        4
 #define PIN_PIR        27
 #define PIN_US_ECHO    14   // via pont diviseur 1k / 2k

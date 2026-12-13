@@ -85,7 +85,7 @@ cd server
 npm run simulate
 ```
 
-Touches du simulateur : `f` incendie, `g` gaz, `m` mouvement, `b` badge inconnu, `a` badge autorisé, `p` poubelle pleine, `n` nuit/jour, `q` quitter.
+Le simulateur joue une maison complète (tous les modules installés). Touches du simulateur : `f` incendie, `g` gaz, `m` mouvement, `b` badge inconnu, `a` badge autorisé, `p` poubelle pleine, `n` nuit/jour, `q` quitter.
 Pour tester l'intrusion : scénario Absent dans l'application, puis `m`.
 
 Le simulateur lit ses identifiants MQTT dans `secrets.json`, créé par le serveur à son premier démarrage : aucun réglage à faire.
@@ -94,15 +94,38 @@ N'utilisez pas le simulateur et l'ESP32 en même temps.
 ## 3. ESP32
 
 1. IDE Arduino : ajoutez le gestionnaire de cartes Espressif (Préférences, URL `https://espressif.github.io/arduino-esp32/package_esp32_index.json`), installez « esp32 », choisissez la carte « ESP32 Dev Module ».
-2. Installez les bibliothèques : PubSubClient, ArduinoJson (version 7), DHT sensor library + Adafruit Unified Sensor, MFRC522, ESP32Servo.
+2. Installez les bibliothèques : PubSubClient, ArduinoJson (version 7), DHT sensor library + Adafruit Unified Sensor, MFRC522, ESP32Servo, WiFiManager (tzapu).
 3. Téléversez d'abord `test_composants` et validez chaque composant (moniteur série 115 200 bauds). Notez :
    - l'identifiant de chaque badge (menu 8), à ajouter dans Réglages > Badges ;
    - les valeurs brutes du capteur de sol à l'air et dans l'eau, à reporter dans `SOIL_RAW_DRY` et `SOIL_RAW_WET` ;
    - la valeur du MQ-2 au repos, pour régler le seuil gaz (laisser une bonne marge).
-4. Dans `smarthome_esp32/config.h`, renseignez `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_HOST` (IP de l'ordinateur du serveur) et `MQTT_PASS` (affiché par le serveur au premier démarrage). Si un relais reste collé au repos, passez `RELAY_ACTIVE_LOW` à `false`.
+4. Wi-Fi et serveur, avec WiFiManager (`USE_WIFIMANAGER 1`, réglage par défaut) : rien à recompiler.
+   - Au premier démarrage, l'ESP32 crée le Wi-Fi **SmartHome-Config** (mot de passe `WM_AP_PASS` dans `config.h`). Connectez un téléphone à ce Wi-Fi ; la page s'ouvre seule (sinon <http://192.168.4.1>).
+   - *Configure WiFi* : choisissez le réseau (2,4 GHz uniquement), son mot de passe, l'**IP du serveur** (`ipconfig` sur l'ordinateur) et le **mot de passe MQTT** (`MQTT_PASS` affiché par le serveur au premier démarrage). *Save*.
+   - Ces réglages sont gardés dans la carte. Pour changer de réseau : maintenir **BOOT 5 s**, carte démarrée ; le portail se rouvre.
+   - La maison continue de tourner (sécurité comprise) pendant la configuration.
+   - Sans WiFiManager (`USE_WIFIMANAGER 0`) : renseignez `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_HOST` et `MQTT_PASS` dans `config.h`.
+   - Si l'IDE affiche « Sketch too big » : *Outils > Partition Scheme > Huge APP (3MB No OTA)*.
+
+   Si un relais reste collé au repos, passez `RELAY_ACTIVE_LOW` à `false`.
 5. Téléversez `smarthome_esp32`. Le moniteur série doit afficher `[MQTT] connecté`, et l'application « En ligne ». S'il affiche `identifiants refusés`, vérifiez `MQTT_USER` / `MQTT_PASS` ; la console du serveur indique aussi la raison du refus.
 
 Les deux `config.h` doivent rester identiques pour le brochage.
+
+### Travail module par module
+
+La maison se monte et se teste une fonction à la fois (ordre du fichier de suivi Excel : M2 → M9).
+
+1. Câbler le module en suivant le guide de câblage.
+2. Le valider seul avec `test_composants` : menus 1 à 17 pour chaque composant, puis **menus 21 à 28** pour la fonction complète (capteur + actionneur, sans Wi-Fi). Exemple : menu 21 = la LDR allume les 4 LED.
+3. Dans `smarthome_esp32/config.h`, passer le module à `1` (`MOD_ECLAIRAGE`, `MOD_CLIMAT`, `MOD_GAZ`, `MOD_INCENDIE`, `MOD_INTRUSION`, `MOD_PORTAIL`, `MOD_ARROSAGE`, `MOD_POUBELLE`) et téléverser le programme final.
+4. Vérifier dans le moniteur série (ligne `[TABLEAU]` toutes les 5 s) puis dans l'application.
+
+Un module à `0` n'est pas lu (pas de fausse alarme sur une broche en l'air), n'envoie pas de mesure et apparaît **« Non installé »** dans l'application ; le serveur refuse ses commandes (erreur 409). `MOD_WIFI 0` fait tourner la maison seule, sans serveur.
+
+## Page Lampes (bêta)
+
+Menu **Lampes** de l'application : une tuile par lampe (salon, cuisine, chambre, cour) et les boutons *Tout allumer* / *Tout éteindre* (route `POST /api/lamps`, relayée en 4 commandes `set` sur `smarthome/cmd`). Nécessite `MOD_ECLAIRAGE 1`. Une commande passe l'éclairage en mode manuel.
 
 ## Sujets MQTT
 

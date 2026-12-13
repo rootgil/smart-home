@@ -381,7 +381,7 @@ dialog.dlg.critical h2 { font-size: 22px; color: var(--bad); letter-spacing: .02
   .topbar .logo { width: 22px; height: 22px; }
   .topbar .rhs { display: flex; align-items: center; gap: 8px; }
   .tabbar {
-    position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr);
+    position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr);
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
     background: color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter: blur(12px);
   }
@@ -423,4 +423,46 @@ dialog.dlg.critical h2 { font-size: 22px; color: var(--bad); letter-spacing: .02
 /* ---------- Mouvement réduit : on coupe les animations ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+/* Module pas encore câblé (MOD_* = 0 dans config.h de l'ESP32) : atténué, commandes inactives */
+[data-module].absent { opacity: .45; }
+[data-module].absent button, [data-module].absent .switch { pointer-events: none; }
+[data-module].absent .spark, [data-module].absent .meter { visibility: hidden; }
+.chip.absent-chip { color: var(--mute); border-color: var(--line); background: var(--panel-2); margin-left: auto; font-size: 10px; }
+[data-module].absent .seg, [data-module].absent > .rhs, [data-module].absent > .chip:not(.absent-chip),
+[data-module].absent > .switch, [data-module].absent .row .switch, [data-module].absent .row .btn { display: none; }
+.kpi > .absent-chip { position: absolute; left: 14px; bottom: 12px; }
+.kpi.absent .sub { visibility: hidden; }
+
+/* ---------- Page Lampes (bêta) ---------- */
+.beta {
+  margin-left: auto; padding: 0 6px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent); font: 600 9.5px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+}
+.tab .beta { position: absolute; top: 2px; left: calc(50% + 8px); margin: 0; padding: 0 3px; font-size: 8.5px; letter-spacing: 0; }
+.lamp-all { display: flex; gap: 8px; flex-wrap: wrap; }
+.lamp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 6px 0 12px; }
+.lamp-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 16px; min-height: 132px;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--panel-2); text-align: left;
+  transition: background .2s, border-color .2s, transform .1s;
+}
+.lamp-tile svg.i { width: 28px; height: 28px; color: var(--mute); margin-bottom: auto; transition: color .2s; }
+.lamp-tile b { font-size: 15px; font-weight: 600; margin-top: 14px; }
+.lamp-tile .mono { font-size: 11px; color: var(--faint); }
+.lamp-tile .state { font-size: 12px; font-weight: 600; color: var(--mute); }
+.lamp-tile .state::after { content: 'Éteinte'; }
+.lamp-tile:hover:not(:disabled) { border-color: var(--line-2); }
+.lamp-tile:active:not(:disabled) { transform: scale(.98); }
+.lamp-tile[aria-checked="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.lamp-tile[aria-checked="true"] svg.i, .lamp-tile[aria-checked="true"] .state { color: var(--accent); }
+.lamp-tile[aria-checked="true"] .state::after { content: 'Allumée'; }
+.lamp-tile:disabled { opacity: .5; cursor: not-allowed; }
+.tab .beta { text-transform: none; }
+@media (max-width: 520px) {
+  .lamp-grid { grid-template-columns: repeat(2, 1fr); }
+  .card-head:has(.lamp-all) { flex-wrap: wrap; }
+  .lamp-all { width: 100%; }
+  .lamp-all .btn { flex: 1; justify-content: center; }
 }

@@ -7,6 +7,7 @@
 //    - DHT sensor library (Adafruit) + Adafruit Unified Sensor
 //    - MFRC522 (GithubCommunity)
 //    - ESP32Servo (Kevin Harrington)
+//    - WiFiManager (tzapu), si USE_WIFIMANAGER = 1 dans config.h
 //  Carte : "ESP32 Dev Module" (gestionnaire de cartes Espressif ESP32)
 //
 //  Principe : la sécurité (flamme, gaz, intrusion, limites des pompes) est
@@ -23,6 +24,33 @@
 #include <ESP32Servo.h>
 #include <time.h>
 #include "config.h"
+
+#ifndef USE_WIFIMANAGER
+#define USE_WIFIMANAGER 0
+#endif
+#if USE_WIFIMANAGER
+#include <WiFiManager.h>
+#endif
+
+// Valeurs par défaut si un ancien config.h ne définit pas les modules
+#ifndef LDR_NUMERIQUE
+#define LDR_NUMERIQUE 0
+#define LDR_DO_SOMBRE HIGH
+#endif
+#ifndef MOD_ECLAIRAGE
+#define MOD_ECLAIRAGE 1
+#define MOD_CLIMAT    1
+#define MOD_GAZ       1
+#define MOD_INCENDIE  1
+#define MOD_INTRUSION 1
+#define MOD_PORTAIL   1
+#define MOD_ARROSAGE  1
+#define MOD_POUBELLE  1
+#define MOD_WIFI      1
+#endif
+#ifndef SERIAL_TABLEAU
+#define SERIAL_TABLEAU 0
+#endif
 
 // ---------------------------------------------------------------------
 // Sujets MQTT
@@ -43,6 +71,20 @@ Preferences  prefs;
 MFRC522      rfid(PIN_RFID_SS, MFRC522::UNUSED_PIN);
 DHT          dht(PIN_DHT, DHT11);
 Servo        gateServo;
+
+// ---------------------------------------------------------------------
+// Réseau : adresse du serveur et mot de passe MQTT
+// (valeurs de config.h par défaut, modifiables depuis le portail Wi-Fi)
+// ---------------------------------------------------------------------
+char mqttHost[40] = MQTT_HOST;
+char mqttPass[64] = MQTT_PASS;
+#if USE_WIFIMANAGER
+WiFiManager wm;
+WiFiManagerParameter wmHost("mqtt_host", "IP du serveur SmartHome", MQTT_HOST, 39);
+// champ vide par défaut : le mot de passe enregistré n'est jamais réaffiché dans le portail
+WiFiManagerParameter wmPass("mqtt_pass", "Mot de passe MQTT (vide = inchangé)", "", 63,
+                            "type='password' autocomplete='off'");
+#endif
 
 // ---------------------------------------------------------------------
 // Réglages (sauvegardés en flash)
@@ -95,6 +137,7 @@ bool stateDirty = true;            // un changement à publier
 unsigned long bootMs = 0;
 unsigned long tSecurity = 0, tRfid = 0, tComfort = 0, tWater = 0, tBin = 0,
               tPublish = 0, tConnect = 0;
+unsigned long tSerial = 0;
 unsigned long flameSinceMs = 0;
 unsigned long firePumpStartMs = 0, firePumpStopMs = 0;
 unsigned long waterStartMs = 0;
@@ -148,6 +191,7 @@ void applyOutputs() {
 }
 
 void setGate(bool open, const char* source) {
+  if (!MOD_PORTAIL) return;                   // portail pas encore câblé
   if (st.fire && !open) return;               // jamais fermer pendant un incendie
   if (st.gateOpen == open) { if (open) gateOpenedMs = millis(); return; }
   st.gateOpen = open;
@@ -159,6 +203,7 @@ void setGate(bool open, const char* source) {
 }
 
 void setWaterPump(bool on, const char* source, const char* why) {
+  if (!MOD_ARROSAGE) return;                  // pompe d'arrosage pas encore câblée
   if (on && st.fire) return;                  // l'eau va à l'extinction
   if (st.waterPump == on) return;
   st.waterPump = on;
@@ -186,8 +231,13 @@ void updateSiren() {
 // Lecture des capteurs
 // ---------------------------------------------------------------------
 int readLightPct() {
+#if LDR_NUMERIQUE
+  // module DO tout ou rien : 0 % = nuit, 100 % = jour (le seuil se règle avec la vis bleue)
+  return digitalRead(PIN_LDR) == LDR_DO_SOMBRE ? 0 : 100;
+#else
   // LDR vers 3,3 V et 10k vers GND : plus il fait clair, plus la tension monte
   return constrain(map(analogRead(PIN_LDR), 0, 4095, 0, 100), 0, 100);
+#endif
 }
 
 int readSoilPct() {
@@ -216,48 +266,50 @@ void taskSecurity() {
   unsigned long now = millis();
   bool warm = (now - bootMs) > WARMUP_MS;
 
-  // --- Incendie ---
-  s.flame = readFlame();
-  if (s.flame) {
-    if (flameSinceMs == 0) flameSinceMs = now;
-  } else {
-    flameSinceMs = 0;
-  }
-  bool fireNow = s.flame && (now - flameSinceMs >= FLAME_CONFIRM_MS);
-
-  if (fireNow && !st.fire) {
-    st.fire = true;
-    setWaterPump(false, "auto", "Arrosage coupé : incendie");
-    setGate(true, "auto");                    // évacuation
-    st.firePump = true; firePumpStartMs = now; firePumpStopMs = 0;
-    publishEvent("fire", "critical", "Incendie détecté : pompe d'extinction en marche");
-    markDirty();
-  }
-  if (st.fire) {
-    // cycles : 30 s de pompe, 5 s de pause, tant que la flamme est là
-    if (st.firePump && now - firePumpStartMs >= FIRE_PUMP_MAX_MS) {
-      st.firePump = false; firePumpStopMs = now; markDirty();
-    } else if (!st.firePump && s.flame && firePumpStopMs &&
-               now - firePumpStopMs >= FIRE_PUMP_REST_MS) {
-      st.firePump = true; firePumpStartMs = now; markDirty();
-    }
-    // fin : plus de flamme depuis au moins 10 s et pompe arrêtée
-    static unsigned long noFlameSince = 0;
-    if (!s.flame) {
-      if (noFlameSince == 0) noFlameSince = now;
-      if (now - noFlameSince > 10000UL) {
-        st.fire = false; st.firePump = false; noFlameSince = 0;
-        publishEvent("fire_end", "info", "Plus de flamme détectée");
-        markDirty();
-      }
+  // --- Incendie (module M5) ---
+  if (MOD_INCENDIE) {
+    s.flame = readFlame();
+    if (s.flame) {
+      if (flameSinceMs == 0) flameSinceMs = now;
     } else {
-      noFlameSince = 0;
+      flameSinceMs = 0;
     }
-  }
+    bool fireNow = s.flame && (now - flameSinceMs >= FLAME_CONFIRM_MS);
 
-  // --- Gaz ---
-  s.gas = analogRead(PIN_MQ2);
-  if (warm) {
+    if (fireNow && !st.fire) {
+      st.fire = true;
+      setWaterPump(false, "auto", "Arrosage coupé : incendie");
+      setGate(true, "auto");                    // évacuation
+      st.firePump = true; firePumpStartMs = now; firePumpStopMs = 0;
+      publishEvent("fire", "critical", "Incendie détecté : pompe d'extinction en marche");
+      markDirty();
+    }
+    if (st.fire) {
+      // cycles : 30 s de pompe, 5 s de pause, tant que la flamme est là
+      if (st.firePump && now - firePumpStartMs >= FIRE_PUMP_MAX_MS) {
+        st.firePump = false; firePumpStopMs = now; markDirty();
+      } else if (!st.firePump && s.flame && firePumpStopMs &&
+                 now - firePumpStopMs >= FIRE_PUMP_REST_MS) {
+        st.firePump = true; firePumpStartMs = now; markDirty();
+      }
+      // fin : plus de flamme depuis au moins 10 s et pompe arrêtée
+      static unsigned long noFlameSince = 0;
+      if (!s.flame) {
+        if (noFlameSince == 0) noFlameSince = now;
+        if (now - noFlameSince > 10000UL) {
+          st.fire = false; st.firePump = false; noFlameSince = 0;
+          publishEvent("fire_end", "info", "Plus de flamme détectée");
+          markDirty();
+        }
+      } else {
+        noFlameSince = 0;
+      }
+    }
+  }   // fin MOD_INCENDIE
+
+  // --- Gaz (module M4) ---
+  if (MOD_GAZ) s.gas = analogRead(PIN_MQ2);
+  if (MOD_GAZ && warm) {
     if (!st.gasAlarm && s.gas > cfg.gasLimit) {
       st.gasAlarm = true;
       publishEvent("gas", "critical", "Fuite de gaz détectée (valeur " + String(s.gas) + ")");
@@ -269,9 +321,9 @@ void taskSecurity() {
     }
   }
 
-  // --- Intrusion ---
-  s.motion = digitalRead(PIN_PIR);
-  if (warm && st.alarmArmed && s.motion && !st.intrusion) {
+  // --- Intrusion (module M6) ---
+  if (MOD_INTRUSION) s.motion = digitalRead(PIN_PIR);
+  if (MOD_INTRUSION && warm && st.alarmArmed && s.motion && !st.intrusion) {
     st.intrusion = true;
     st.lampSalon = st.lampCuisine = st.lampChambre = st.lampExt = true;
     publishEvent("intrusion", "high", "Mouvement détecté maison armée");
@@ -329,17 +381,19 @@ void taskRfid() {
 // Tâche confort (1 s) : éclairage et ventilateur
 // ---------------------------------------------------------------------
 void taskComfort() {
-  s.light = readLightPct();
-  float t = dht.readTemperature();
-  float h = dht.readHumidity();
-  if (!isnan(t)) s.temp = t;
-  if (!isnan(h)) s.hum = h;
+  if (MOD_ECLAIRAGE) s.light = readLightPct();
+  if (MOD_CLIMAT) {
+    float t = dht.readTemperature();
+    float h = dht.readHumidity();
+    if (!isnan(t)) s.temp = t;
+    if (!isnan(h)) s.hum = h;
+  }
 
   // Nuit avec hystérésis pour éviter le clignotement
   if (!darkNow && s.light < cfg.lightDark) darkNow = true;
   else if (darkNow && s.light > cfg.lightDark + DEF_LIGHT_HYST) darkNow = false;
 
-  if (!st.intrusion) {
+  if (MOD_ECLAIRAGE && !st.intrusion) {
     if (st.autoLights && st.scenario == "home") {
       bool want = darkNow;
       if (st.lampSalon != want || st.lampCuisine != want || st.lampChambre != want) {
@@ -352,7 +406,7 @@ void taskComfort() {
     }
   }
 
-  if (st.autoFan && !isnan(s.temp)) {
+  if (MOD_CLIMAT && st.autoFan && !isnan(s.temp)) {
     if (!st.fan && s.temp >= cfg.tempOn)  { st.fan = true;  markDirty(); }
     if (st.fan  && s.temp <= cfg.tempOff) { st.fan = false; markDirty(); }
   }
@@ -512,11 +566,25 @@ bool* lampByName(const String& n) {
   return nullptr;
 }
 
+// Module nécessaire à une commande (nullptr = toujours disponible)
+const char* moduleMissing(const String& action, const String& target) {
+  if ((target.startsWith("lamp_") || target == "lights" || target == "ext") && !MOD_ECLAIRAGE) return "éclairage (M2)";
+  if (target == "fan" && !MOD_CLIMAT) return "climat (M3)";
+  if ((target == "water_pump" || target == "water" || action == "water") && !MOD_ARROSAGE) return "arrosage (M8)";
+  if (action == "gate" && !MOD_PORTAIL) return "portail (M7)";
+  return nullptr;
+}
+
 void handleCommand(JsonDocument& d) {
   String action = d["action"] | "";
   String target = d["target"] | "";
   String by     = d["by"] | "app";
   const char* src = "app";
+
+  if (const char* missing = moduleMissing(action, target)) {
+    publishEvent("module_missing", "info", String("Commande ignorée : module ") + missing + " non installé", src);
+    return;
+  }
 
   if (action == "set") {
     bool v = d["value"] | false;
@@ -569,10 +637,16 @@ void onMqttMessage(char* topic, byte* payload, unsigned int len) {
 // ---------------------------------------------------------------------
 void publishTelemetry() {
   JsonDocument d;
-  if (!isnan(s.temp)) d["temp"] = round(s.temp * 10) / 10.0;
-  if (!isnan(s.hum))  d["hum"]  = (int)round(s.hum);
-  d["light"] = s.light; d["gas"] = s.gas; d["soil"] = s.soil; d["bin"] = s.bin;
-  d["flame"] = s.flame; d["motion"] = s.motion;
+  // seules les mesures des modules installés sont envoyées
+  if (MOD_CLIMAT && !isnan(s.temp)) d["temp"] = round(s.temp * 10) / 10.0;
+  if (MOD_CLIMAT && !isnan(s.hum))  d["hum"]  = (int)round(s.hum);
+  if (MOD_ECLAIRAGE) d["light"] = s.light;
+  if (MOD_ECLAIRAGE && LDR_NUMERIQUE) d["lightDigital"] = 1;   // l'application affiche Jour / Nuit
+  if (MOD_GAZ)       d["gas"]   = s.gas;
+  if (MOD_ARROSAGE)  d["soil"]  = s.soil;
+  if (MOD_POUBELLE)  d["bin"]   = s.bin;
+  if (MOD_INCENDIE)  d["flame"] = s.flame;
+  if (MOD_INTRUSION) d["motion"] = s.motion;
   d["uptime"] = (millis() - bootMs) / 1000;
   char buf[256];
   size_t n = serializeJson(d, buf);
@@ -594,31 +668,90 @@ void publishState() {
   d["armed"] = st.alarmArmed;
   JsonObject a = d["alarms"].to<JsonObject>();
   a["fire"] = st.fire; a["gas"] = st.gasAlarm; a["intrusion"] = st.intrusion;
-  char buf[512];
+  // modules câblés et activés dans config.h : l'application grise les autres
+  JsonObject mo = d["modules"].to<JsonObject>();
+  mo["eclairage"] = (bool)MOD_ECLAIRAGE; mo["climat"] = (bool)MOD_CLIMAT;
+  mo["gaz"] = (bool)MOD_GAZ;             mo["incendie"] = (bool)MOD_INCENDIE;
+  mo["intrusion"] = (bool)MOD_INTRUSION; mo["portail"] = (bool)MOD_PORTAIL;
+  mo["arrosage"] = (bool)MOD_ARROSAGE;   mo["poubelle"] = (bool)MOD_POUBELLE;
+  char buf[640];
   size_t n = serializeJson(d, buf);
   mqtt.publish(T_STATE, (const uint8_t*)buf, n, true);   // message conservé
   stateDirty = false;
 }
 
 // ---------------------------------------------------------------------
+// Réglages réseau enregistrés (portail WiFiManager)
+// ---------------------------------------------------------------------
+void loadNetConfig() {
+  Preferences p;
+  if (p.begin("net", true)) {                  // absent au premier démarrage : valeurs de config.h
+    p.getString("host", MQTT_HOST).toCharArray(mqttHost, sizeof(mqttHost));
+    p.getString("pass", MQTT_PASS).toCharArray(mqttPass, sizeof(mqttPass));
+    p.end();
+  }
+}
+
+#if USE_WIFIMANAGER
+// Bouton « Save » du portail
+void onPortalSave() {
+  if (strlen(wmHost.getValue())) strlcpy(mqttHost, wmHost.getValue(), sizeof(mqttHost));
+  if (strlen(wmPass.getValue())) strlcpy(mqttPass, wmPass.getValue(), sizeof(mqttPass));
+  Preferences p;
+  p.begin("net", false);
+  p.putString("host", mqttHost);
+  p.putString("pass", mqttPass);
+  p.end();
+  mqtt.disconnect();
+  mqtt.setServer(mqttHost, MQTT_PORT);
+  Serial.printf("[WIFI] réglages enregistrés : serveur %s\n", mqttHost);
+}
+
+// BOOT maintenu 5 s : oublie le Wi-Fi et redémarre sur le portail
+void taskWifiReset() {
+  static unsigned long pressedAt = 0;
+  if (digitalRead(PIN_WIFI_RESET) != LOW) { pressedAt = 0; return; }
+  if (!pressedAt) { pressedAt = millis(); return; }
+  if (millis() - pressedAt > 5000UL) {
+    Serial.println("[WIFI] BOOT maintenu 5 s : Wi-Fi oublié, redémarrage sur le portail");
+    wm.resetSettings();
+    delay(300);
+    ESP.restart();
+  }
+}
+#endif
+
+// ---------------------------------------------------------------------
 // Connexions (non bloquantes)
 // ---------------------------------------------------------------------
 void taskConnect() {
   if (WiFi.status() != WL_CONNECTED) {
-    static unsigned long lastTry = millis();   // laisse le temps à WiFi.begin() du setup
+#if USE_WIFIMANAGER
+    if (wm.getConfigPortalActive()) return;    // le portail gère la connexion
+    if (!wm.getWiFiIsSaved()) {                // jamais configuré : on rouvre le portail
+      Serial.printf("[WIFI] aucun Wi-Fi enregistré : portail « %s » rouvert\n", WM_AP_NAME);
+      wm.startConfigPortal(WM_AP_NAME, WM_AP_PASS);
+      return;
+    }
+#endif
+    static unsigned long lastTry = millis();   // laisse le temps à la connexion du setup
     if (millis() - lastTry > 10000UL) {
       lastTry = millis();
       Serial.println("[WIFI] connexion...");
       WiFi.disconnect();
+#if USE_WIFIMANAGER
+      WiFi.begin();                            // identifiants enregistrés par le portail
+#else
       WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+#endif
     }
     return;
   }
   if (!mqtt.connected()) {
-    Serial.printf("[MQTT] connexion à %s:%d...\n", MQTT_HOST, MQTT_PORT);
+    Serial.printf("[MQTT] connexion à %s:%d...\n", mqttHost, MQTT_PORT);
     // testament : le serveur saura que la carte a disparu
     // identifiants obligatoires : le broker refuse les connexions anonymes
-    if (mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASS, T_STATUS, 1, true, "offline")) {
+    if (mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, mqttPass, T_STATUS, 1, true, "offline")) {
       Serial.println("[MQTT] connecté");
       mqtt.publish(T_STATUS, "online", true);
       mqtt.subscribe(T_CMD);
@@ -627,9 +760,30 @@ void taskConnect() {
     } else {
       Serial.printf("[MQTT] échec, code %d\n", mqtt.state());
       if (mqtt.state() == 4 || mqtt.state() == 5)
-        Serial.println("[MQTT] identifiants refusés : vérifiez MQTT_USER / MQTT_PASS dans config.h");
+        Serial.println("[MQTT] identifiants refusés : vérifiez le mot de passe MQTT (portail Wi-Fi ou config.h)");
     }
   }
+}
+
+// ---------------------------------------------------------------------
+// Tableau de bord du moniteur série (tester un module sans l'application)
+// ---------------------------------------------------------------------
+void printTableau() {
+  Serial.print("[TABLEAU]");
+  if (MOD_ECLAIRAGE) {
+    if (LDR_NUMERIQUE) Serial.printf(" lumière %s", darkNow ? "nuit" : "jour");
+    else               Serial.printf(" lumière %d%% (%s)", s.light, darkNow ? "nuit" : "jour");
+  }
+  if (MOD_CLIMAT)    Serial.printf(" | %.1f°C %.0f%% ventilo %s", s.temp, s.hum, st.fan ? "ON" : "off");
+  if (MOD_GAZ)       Serial.printf(" | gaz %d/%d%s", s.gas, cfg.gasLimit, st.gasAlarm ? " ALARME" : "");
+  if (MOD_INCENDIE)  Serial.printf(" | flamme %s%s", s.flame ? "OUI" : "non", st.fire ? " INCENDIE" : "");
+  if (MOD_INTRUSION) Serial.printf(" | PIR %s %s", s.motion ? "mouvement" : "calme", st.alarmArmed ? "(armé)" : "");
+  if (MOD_PORTAIL)   Serial.printf(" | portail %s", st.gateOpen ? "ouvert" : "fermé");
+  if (MOD_ARROSAGE)  Serial.printf(" | sol %d%% pompe %s", s.soil, st.waterPump ? "ON" : "off");
+  if (MOD_POUBELLE)  Serial.printf(" | poubelle %d%%", s.bin);
+  if (MOD_WIFI)      Serial.printf(" | MQTT %s", mqtt.connected() ? "connecté" : "déconnecté");
+  if ((millis() - bootMs) < WARMUP_MS) Serial.print(" | chauffe en cours");
+  Serial.println();
 }
 
 // ---------------------------------------------------------------------
@@ -651,28 +805,64 @@ void setup() {
   relayWrite(PIN_RELAY_FIRE, false);
 
   pinMode(PIN_FLAME, INPUT);       // GPIO 39 : pas de résistance interne
+  pinMode(PIN_LDR, INPUT);         // GPIO 34 : entrée seule (module DO ou LDR)
   pinMode(PIN_PIR, INPUT);
   pinMode(PIN_US_ECHO, INPUT);
+
+  Serial.println("Modules actifs (config.h) :");
+  Serial.printf("  M2 éclairage %s | M3 climat %s | M4 gaz %s | M5 incendie %s\n",
+    MOD_ECLAIRAGE ? "OUI" : "non", MOD_CLIMAT ? "OUI" : "non", MOD_GAZ ? "OUI" : "non", MOD_INCENDIE ? "OUI" : "non");
+  Serial.printf("  M6 intrusion %s | M7 portail %s | M8 arrosage %s | M9 poubelle %s | Wi-Fi %s\n",
+    MOD_INTRUSION ? "OUI" : "non", MOD_PORTAIL ? "OUI" : "non", MOD_ARROSAGE ? "OUI" : "non",
+    MOD_POUBELLE ? "OUI" : "non", MOD_WIFI ? "OUI" : "non");
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);  // mesure de 0 à ~3,3 V
 
   loadSettings();
   Serial.printf("[CONFIG] %d badge(s) en mémoire\n", cfg.badgeCount);
 
-  dht.begin();
-  SPI.begin();                     // SCK 18, MISO 19, MOSI 23
-  rfid.PCD_Init();
-  ESP32PWM::allocateTimer(0);
-  gateServo.setPeriodHertz(50);
-  gateServo.attach(PIN_SERVO, 500, 2400);
-  gateServo.write(SERVO_CLOSED_DEG);
+  if (MOD_CLIMAT) dht.begin();
+  if (MOD_PORTAIL) {
+    SPI.begin();                   // SCK 18, MISO 19, MOSI 23
+    rfid.PCD_Init();
+    ESP32PWM::allocateTimer(0);
+    gateServo.setPeriodHertz(50);
+    gateServo.attach(PIN_SERVO, 500, 2400);
+    gateServo.write(SERVO_CLOSED_DEG);
+  }
 
+  if (!MOD_WIFI) {
+    Serial.println("Mode autonome : pas de Wi-Fi ni de serveur (MOD_WIFI = 0)");
+    Serial.println("Chauffe du MQ-2 et stabilisation du PIR : 60 s");
+    return;
+  }
+  loadNetConfig();
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+#if USE_WIFIMANAGER
+  pinMode(PIN_WIFI_RESET, INPUT_PULLUP);
+  wmHost.setValue(mqttHost, sizeof(mqttHost) - 1);
+  wm.addParameter(&wmHost);
+  wm.addParameter(&wmPass);
+  wm.setSaveParamsCallback(onPortalSave);
+  wm.setTitle("SmartHome");
+  wm.setConfigPortalBlocking(false);   // la maison continue de tourner pendant la configuration
+  wm.setConfigPortalTimeout(300);      // portail fermé après 5 min sans visite (on réessaie le Wi-Fi)
+  wm.setConnectTimeout(15);
+  Serial.println("[WIFI] connexion au Wi-Fi enregistré...");
+  if (wm.autoConnect(WM_AP_NAME, WM_AP_PASS)) {
+    Serial.printf("[WIFI] connecté à %s, IP %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+  } else {
+    Serial.printf("[WIFI] portail ouvert : Wi-Fi « %s » (mot de passe %s), puis http://192.168.4.1\n",
+                  WM_AP_NAME, WM_AP_PASS);
+  }
+#else
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+#endif
   configTzTime(TZ_INFO, NTP_SERVER);
 
-  mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setServer(mqttHost, MQTT_PORT);
+  Serial.printf("[MQTT] serveur %s:%d\n", mqttHost, MQTT_PORT);
   mqtt.setCallback(onMqttMessage);
   mqtt.setBufferSize(1024);
   mqtt.setSocketTimeout(2);        // limite le blocage si le serveur ne répond pas
@@ -684,19 +874,25 @@ void loop() {
   unsigned long now = millis();
 
   if (now - tSecurity >= 100)  { tSecurity = now; taskSecurity(); }
-  if (now - tRfid     >= 200)  { tRfid = now;     taskRfid(); }
+  if (MOD_PORTAIL  && now - tRfid  >= 200)  { tRfid = now;  taskRfid(); }
   if (now - tComfort  >= 1000) { tComfort = now;  taskComfort(); }
-  if (now - tWater    >= 1000) { tWater = now;    taskWater(); }
-  if (now - tBin      >= 2000) { tBin = now;      taskBin(); }
+  if (MOD_ARROSAGE && now - tWater >= 1000) { tWater = now; taskWater(); }
+  if (MOD_POUBELLE && now - tBin   >= 2000) { tBin = now;   taskBin(); }
+  if (SERIAL_TABLEAU && now - tSerial >= 5000) { tSerial = now; printTableau(); }
 
   // fermeture automatique du portail
-  if (st.gateOpen && !st.fire && now - gateOpenedMs >= GATE_AUTO_CLOSE_MS) {
+  if (MOD_PORTAIL && st.gateOpen && !st.fire && now - gateOpenedMs >= GATE_AUTO_CLOSE_MS) {
     setGate(false, "auto");
   }
 
   applyOutputs();
   updateBuzzer();
 
+  if (!MOD_WIFI) return;
+#if USE_WIFIMANAGER
+  wm.process();                        // portail de configuration (non bloquant)
+  taskWifiReset();
+#endif
   if (now - tConnect >= 5000) { tConnect = now; taskConnect(); }
   if (mqtt.connected()) {
     mqtt.loop();

@@ -134,6 +134,58 @@ test('commande : seuls les champs utiles sont relayés à la maison', async () =
   dev.end(true);
 });
 
+test('commande : refusée si le module n\'est pas installé sur la carte', async () => {
+  const secrets = JSON.parse(fs.readFileSync(path.join(tmp, 'secrets.json'), 'utf8'));
+  const dev = mqtt.connect(`mqtt://localhost:${MQTT_PORT}`, { username: 'esp32', password: secrets.mqttDevicePassword, reconnectPeriod: 0 });
+  await new Promise((res, rej) => { dev.on('connect', res); dev.on('error', rej); });
+  await dev.publishAsync('smarthome/status', 'online');
+  const cookie = cookieOf(await login('admin', PASSWORD));
+  const send = body => fetch(`${base}/api/command`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body),
+  });
+  await dev.publishAsync('smarthome/state', JSON.stringify({ modules: { eclairage: true, arrosage: false, portail: false } }));
+  await new Promise(r => setTimeout(r, 200));
+  const refused = await send({ action: 'water' });
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /Arrosage \(M8\)/);
+  assert.equal((await send({ action: 'gate', value: 'open' })).status, 409);
+  assert.equal((await send({ action: 'set', target: 'lamp_salon', value: true })).status, 200);
+  await dev.publishAsync('smarthome/state', JSON.stringify({}));   // sans liste : tout est de nouveau permis
+  await new Promise(r => setTimeout(r, 200));
+  assert.equal((await send({ action: 'water' })).status, 200);
+  dev.end(true);
+});
+
+test('lampes (bêta) : toutes les lampes d\'un coup, 4 commandes « set » relayées', async () => {
+  const secrets = JSON.parse(fs.readFileSync(path.join(tmp, 'secrets.json'), 'utf8'));
+  const dev = mqtt.connect(`mqtt://localhost:${MQTT_PORT}`, { username: 'esp32', password: secrets.mqttDevicePassword, reconnectPeriod: 0 });
+  await new Promise((res, rej) => { dev.on('connect', res); dev.on('error', rej); });
+  await dev.subscribeAsync('smarthome/cmd');
+  await dev.publishAsync('smarthome/status', 'online');
+  await dev.publishAsync('smarthome/state', JSON.stringify({ modules: { eclairage: true } }));
+  await new Promise(r => setTimeout(r, 200));
+  const cmds = [];
+  dev.on('message', (t, p) => cmds.push(JSON.parse(p.toString())));
+  const cookie = cookieOf(await login('admin', PASSWORD));
+  const send = body => fetch(`${base}/api/lamps`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body),
+  });
+  assert.equal((await send({ value: 'oui' })).status, 400);          // booléen obligatoire
+  assert.equal((await send({ value: true })).status, 200);
+  await new Promise(r => setTimeout(r, 300));
+  assert.deepEqual(cmds.map(c => c.target).sort(), ['lamp_chambre', 'lamp_cuisine', 'lamp_ext', 'lamp_salon']);
+  assert.ok(cmds.every(c => c.action === 'set' && c.value === true && c.by === 'admin'));
+  // sans connexion : refusé
+  assert.equal((await fetch(`${base}/api/lamps`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"value":true}' })).status, 401);
+  // module éclairage absent : refusé
+  await dev.publishAsync('smarthome/state', JSON.stringify({ modules: { eclairage: false } }));
+  await new Promise(r => setTimeout(r, 200));
+  assert.equal((await send({ value: false })).status, 409);
+  await dev.publishAsync('smarthome/state', JSON.stringify({}));
+  await new Promise(r => setTimeout(r, 200));
+  dev.end(true);
+});
+
 test('journal : les événements de connexion sont réservés aux administrateurs', async () => {
   const admin = cookieOf(await login('admin', PASSWORD));
   const get = (cookie) => fetch(`${base}/api/history/actions`, { headers: { Cookie: cookie } }).then(r => r.json());

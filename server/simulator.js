@@ -44,6 +44,8 @@ const st = {
   modes: { lights: 'auto', ext: 'auto', fan: 'auto', water: 'auto' },
   scenario: 'home', armed: false,
   alarms: { fire: false, gas: false, intrusion: false },
+  // le simulateur joue une maison complète : tous les modules sont installés
+  modules: { eclairage: true, climat: true, gaz: true, incendie: true, intrusion: true, portail: true, arrosage: true, poubelle: true },
 };
 
 const pub = (topic, obj, retain = false) =>

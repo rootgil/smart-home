@@ -54,6 +54,7 @@
       <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>SMARTHOME</div>
       <nav>
         <button class="nav-item" data-tab="dash"><i data-icon="home"></i><span>Accueil</span></button>
+        <button class="nav-item" data-tab="lamps"><i data-icon="bulb"></i><span>Lampes</span><b class="beta">Bêta</b></button>
         <button class="nav-item" data-tab="alerts"><i data-icon="bell"></i><span>Alarmes</span><b class="count hidden" data-alert-count>0</b></button>
         <button class="nav-item" data-tab="history"><i data-icon="chart"></i><span>Historique</span></button>
         <button class="nav-item" data-tab="settings"><i data-icon="cog"></i><span>Réglages</span></button>
@@ -98,17 +99,17 @@
         </div>
 
         <div class="kpis">
-          <div class="kpi" data-kpi="temp"><div class="label"><i data-icon="therm"></i>Température</div>
+          <div class="kpi" data-kpi="temp" data-module="climat"><div class="label"><i data-icon="therm"></i>Température</div>
             <div class="val"><span data-v>–</span><small>°C</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
-          <div class="kpi" data-kpi="hum"><div class="label"><i data-icon="drop"></i>Humidité</div>
+          <div class="kpi" data-kpi="hum" data-module="climat"><div class="label"><i data-icon="drop"></i>Humidité</div>
             <div class="val"><span data-v>–</span><small>%</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
-          <div class="kpi" data-kpi="light"><div class="label"><i data-icon="sun"></i>Lumière</div>
+          <div class="kpi" data-kpi="light" data-module="eclairage"><div class="label"><i data-icon="sun"></i>Lumière</div>
             <div class="val"><span data-v>–</span><small>%</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
-          <div class="kpi" data-kpi="gas"><div class="label"><i data-icon="gas"></i>Gaz</div>
+          <div class="kpi" data-kpi="gas" data-module="gaz"><div class="label"><i data-icon="gas"></i>Gaz</div>
             <div class="val"><span data-v>–</span><small>/4095</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
-          <div class="kpi" data-kpi="soil"><div class="label"><i data-icon="sprout"></i>Sol</div>
+          <div class="kpi" data-kpi="soil" data-module="arrosage"><div class="label"><i data-icon="sprout"></i>Sol</div>
             <div class="val"><span data-v>–</span><small>%</small></div><svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"><polyline/></svg></div>
-          <div class="kpi" data-kpi="bin"><div class="label"><i data-icon="bin"></i>Poubelle</div>
+          <div class="kpi" data-kpi="bin" data-module="poubelle"><div class="label"><i data-icon="bin"></i>Poubelle</div>
             <div class="val"><span data-v>–</span><small>%</small></div><div class="sub" data-sub></div><div class="meter"><i></i></div></div>
         </div>
 
@@ -122,7 +123,7 @@
         </div>
 
         <div class="cards">
-          <div class="card" data-ctl>
+          <div class="card" data-ctl data-module="eclairage">
             <div class="card-head"><div class="label"><i data-icon="bulb"></i>Éclairage intérieur</div>
               <div class="seg" data-mode="lights"><button data-m="auto">Auto</button><button data-m="manual">Manuel</button></div></div>
             <div class="row"><div class="lhs" data-lhs="lamp_salon"><i data-icon="bulb"></i><span class="name">Salon</span></div>
@@ -136,13 +137,13 @@
           <div class="card" data-ctl>
             <div class="card-head"><div class="label"><i data-icon="gate"></i>Extérieur et portail</div>
               <div class="seg" data-mode="ext"><button data-m="auto">Auto</button><button data-m="manual">Manuel</button></div></div>
-            <div class="row"><div class="lhs" data-lhs="lamp_ext"><i data-icon="sun"></i><span class="name">Éclairage de la cour</span></div>
+            <div class="row" data-module="eclairage"><div class="lhs" data-lhs="lamp_ext"><i data-icon="sun"></i><span class="name">Éclairage de la cour</span></div>
               <button class="switch" role="switch" aria-checked="false" aria-label="Éclairage extérieur" data-set="lamp_ext"></button></div>
-            <div class="row"><div class="lhs"><i data-icon="gate"></i><div><div class="name">Portail</div><div class="hint" data-gate-state>–</div></div></div>
+            <div class="row" data-module="portail"><div class="lhs"><i data-icon="gate"></i><div><div class="name">Portail</div><div class="hint" data-gate-state>–</div></div></div>
               <div class="rhs"><button class="btn sm" data-gate="open">Ouvrir</button><button class="btn sm" data-gate="close">Fermer</button></div></div>
           </div>
 
-          <div class="card" data-ctl>
+          <div class="card" data-ctl data-module="climat">
             <div class="card-head"><div class="label"><i data-icon="fan"></i>Climat</div>
               <div class="seg" data-mode="fan"><button data-m="auto">Auto</button><button data-m="manual">Manuel</button></div></div>
             <div class="row"><div class="lhs" data-lhs="fan"><i data-icon="fan"></i><span class="name">Ventilateur</span></div>
@@ -150,7 +151,7 @@
             <p class="card-note"><i data-icon="info" class="sm"></i><span data-fan-info></span></p>
           </div>
 
-          <div class="card" data-ctl>
+          <div class="card" data-ctl data-module="arrosage">
             <div class="card-head"><div class="label"><i data-icon="sprout"></i>Arrosage du jardin</div>
               <div class="seg" data-mode="water"><button data-m="auto">Auto</button><button data-m="manual">Manuel</button></div></div>
             <div class="row"><div class="lhs" data-lhs="water_pump"><i data-icon="pump"></i><span class="name">Pompe d'arrosage</span></div>
@@ -161,11 +162,38 @@
 
           <div class="card">
             <div class="card-head"><div class="label"><i data-icon="shield"></i>Sécurité</div><span class="chip" data-armed>–</span></div>
-            <div class="row"><div class="lhs"><i data-icon="flame"></i><span class="name">Incendie</span></div><span class="chip" data-alarm="fire">–</span></div>
-            <div class="row"><div class="lhs"><i data-icon="gas"></i><span class="name">Gaz</span></div><span class="chip" data-alarm="gas">–</span></div>
-            <div class="row"><div class="lhs"><i data-icon="siren"></i><span class="name">Intrusion</span></div><span class="chip" data-alarm="intrusion">–</span></div>
-            <div class="row"><div class="lhs"><i data-icon="pump"></i><span class="name">Pompe d'extinction</span></div><span class="chip" data-fire-pump>–</span></div>
+            <div class="row" data-module="incendie"><div class="lhs"><i data-icon="flame"></i><span class="name">Incendie</span></div><span class="chip" data-alarm="fire">–</span></div>
+            <div class="row" data-module="gaz"><div class="lhs"><i data-icon="gas"></i><span class="name">Gaz</span></div><span class="chip" data-alarm="gas">–</span></div>
+            <div class="row" data-module="intrusion"><div class="lhs"><i data-icon="siren"></i><span class="name">Intrusion</span></div><span class="chip" data-alarm="intrusion">–</span></div>
+            <div class="row" data-module="incendie"><div class="lhs"><i data-icon="pump"></i><span class="name">Pompe d'extinction</span></div><span class="chip" data-fire-pump>–</span></div>
           </div>
+        </div>
+      </section>
+
+      <!-- ---------- Lampes (bêta) ---------- -->
+      <section id="view-lamps" class="view hidden" aria-label="Lampes">
+        <div class="page-head">
+          <div><div class="label">Éclairage · bêta</div><h1>Lampes</h1></div>
+          <span class="chip" data-online-chip><span class="dot"></span><span>–</span></span>
+        </div>
+        <div class="strip warn hidden" data-offline-strip>
+          <i data-icon="wifiOff"></i><div class="grow"><b>La maison est hors ligne.</b> Les lampes ne peuvent pas être commandées.</div>
+        </div>
+        <div class="card" data-ctl data-module="eclairage">
+          <div class="card-head">
+            <div class="label"><i data-icon="bulb"></i><span data-lamps-count>– / 4 allumées</span></div>
+            <div class="lamp-all">
+              <button class="btn sm primary" data-lamps-all="on">Tout allumer</button>
+              <button class="btn sm" data-lamps-all="off">Tout éteindre</button>
+            </div>
+          </div>
+          <div class="lamp-grid">
+            <button class="lamp-tile" role="switch" aria-checked="false" aria-label="Lampe salon" data-set="lamp_salon"><i data-icon="bulb"></i><b>Salon</b><span class="mono">GPIO 16</span><span class="state"></span></button>
+            <button class="lamp-tile" role="switch" aria-checked="false" aria-label="Lampe cuisine" data-set="lamp_cuisine"><i data-icon="bulb"></i><b>Cuisine</b><span class="mono">GPIO 17</span><span class="state"></span></button>
+            <button class="lamp-tile" role="switch" aria-checked="false" aria-label="Lampe chambre" data-set="lamp_chambre"><i data-icon="bulb"></i><b>Chambre</b><span class="mono">GPIO 21</span><span class="state"></span></button>
+            <button class="lamp-tile" role="switch" aria-checked="false" aria-label="Éclairage extérieur" data-set="lamp_ext"><i data-icon="sun"></i><b>Cour</b><span class="mono">GPIO 22</span><span class="state"></span></button>
+          </div>
+          <p class="card-note"><i data-icon="info" class="sm"></i><span>Une commande passe l'éclairage en mode manuel. Pour revenir à l'automatique (LDR) : Accueil, carte Éclairage, bouton Auto.</span></p>
         </div>
       </section>
 
@@ -267,6 +295,7 @@
 
     <nav class="tabbar" aria-label="Navigation">
       <button class="tab" data-tab="dash"><i data-icon="home"></i>Accueil</button>
+      <button class="tab" data-tab="lamps"><i data-icon="bulb"></i>Lampes<b class="beta">β</b></button>
       <button class="tab" data-tab="alerts"><i data-icon="bell"></i>Alarmes<b class="count hidden" data-alert-count>0</b></button>
       <button class="tab" data-tab="history"><i data-icon="chart"></i>Données</button>
       <button class="tab" data-tab="settings"><i data-icon="cog"></i>Réglages</button>

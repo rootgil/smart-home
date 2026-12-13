@@ -86,5 +86,6 @@ export function sanitizeTelemetry(m) {
   return {
     temp: num(o.temp), hum: num(o.hum), light: num(o.light),
     gas: num(o.gas), soil: num(o.soil), bin: num(o.bin),
+    lightDigital: o.lightDigital === 1 ? 1 : null,   // module lumière tout ou rien
   };
 }

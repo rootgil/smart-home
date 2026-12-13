@@ -169,7 +169,7 @@ async function startApp() {
   loadAlerts();
   connectSocket();
   const fromHash = location.hash.slice(1);
-  openTab(['dash', 'alerts', 'history', 'settings'].includes(fromHash) ? fromHash : 'dash');
+  openTab(['dash', 'lamps', 'alerts', 'history', 'settings'].includes(fromHash) ? fromHash : 'dash');
 }
 
 function connectSocket() {
@@ -259,6 +259,7 @@ function renderOnline() {
   });
   $('#serverStrip').classList.toggle('hidden', !serverDown);
   $('#offlineStrip').classList.toggle('hidden', live.online || serverDown);
+  $$('[data-offline-strip]').forEach(el => el.classList.toggle('hidden', live.online || serverDown));
   $$('[data-ctl]').forEach(c => c.classList.toggle('off', !usable));
   $$('[data-ctl] button, .scene').forEach(b => { b.disabled = !usable; });
 }
@@ -298,7 +299,18 @@ function renderTelemetry() {
     drawSpark($('polyline', box), spark[key] || []);
     return box;
   };
-  set('temp', 1); set('hum'); set('light'); set('soil');
+  set('temp', 1); set('hum'); set('soil');
+  const lightBox = $('[data-kpi="light"]');
+  if (t.lightDigital === 1) {   // module lumière tout ou rien : Jour / Nuit au lieu d'un %
+    const v = $('[data-v]', lightBox);
+    cancelAnimationFrame(Number(v.dataset.raf || 0)); v.dataset.v = '';
+    v.textContent = typeof t.light === 'number' ? (t.light < (settings.lightDark ?? 30) ? 'Nuit' : 'Jour') : '–';
+    $('small', lightBox).hidden = true;
+    drawSpark($('polyline', lightBox), spark.light || []);
+  } else {
+    $('small', lightBox).hidden = false;
+    set('light');
+  }
   set('gas').classList.toggle('alert', (t.gas ?? 0) > (settings.gasLimit ?? 1800));
   const bin = set('bin');
   const full = (t.bin ?? 0) >= (settings.binFull ?? 80);
@@ -312,14 +324,32 @@ function renderTelemetry() {
 
 const setChip = (el, cls, text) => { el.className = `chip ${cls}`; el.textContent = text; };
 
+// Modules non câblés sur la carte (liste « modules » publiée par l'ESP32) : atténués + puce
+function renderModules(mods) {
+  $$('[data-module]').forEach(el => {
+    const absent = !!mods && mods[el.dataset.module] === false;
+    el.classList.toggle('absent', absent);
+    let chip = el.querySelector(':scope > .absent-chip, :scope > .card-head > .absent-chip');
+    if (absent && !chip) {
+      chip = document.createElement('span');
+      chip.className = 'chip absent-chip';
+      chip.textContent = 'Non installé';
+      (el.querySelector(':scope > .card-head') || el).append(chip);
+    } else if (!absent && chip) chip.remove();
+  });
+}
+
 function renderState(prev) {
   const s = live.state;
   if (!s) return;
+  renderModules(s.modules);
   $$('[data-set]').forEach(b => {
     const on = !!s[b.dataset.set];
     b.setAttribute('aria-checked', String(on));
     $(`[data-lhs="${b.dataset.set}"]`)?.classList.toggle('on', on);
   });
+  const lampsOn = ['lamp_salon', 'lamp_cuisine', 'lamp_chambre', 'lamp_ext'].filter(k => s[k]).length;
+  $('[data-lamps-count]').textContent = `${lampsOn} / 4 allumée${lampsOn > 1 ? 's' : ''}`;
   $$('[data-mode]').forEach(seg => {
     const mode = s.modes?.[seg.dataset.mode];
     $$('button', seg).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
@@ -368,6 +398,14 @@ $$('[data-mode]').forEach(seg => $$('button', seg).forEach(b => b.addEventListen
 $$('[data-gate]').forEach(b => b.addEventListener('click', () =>
   send({ action: 'gate', value: b.dataset.gate }, b.dataset.gate === 'open' ? 'Ouverture du portail' : 'Fermeture du portail')));
 $('[data-water-now]').addEventListener('click', () => send({ action: 'water' }, 'Arrosage lancé'));
+// Page Lampes (bêta) : les 4 lampes d'un coup
+$$('[data-lamps-all]').forEach(b => b.addEventListener('click', async () => {
+  const value = b.dataset.lampsAll === 'on';
+  try {
+    await api('POST', '/api/lamps', { value });
+    toast({ type: 'ok', title: value ? 'Toutes les lampes allumées' : 'Toutes les lampes éteintes', text: 'Commande envoyée à la maison', ms: 2500 });
+  } catch (err) { fail('Commande refusée', err); }
+}));
 
 const SCENE_NAME = { away: 'Absent', night: 'Nuit', home: 'Retour' };
 $$('[data-scenario]').forEach(b => b.addEventListener('click', async () => {

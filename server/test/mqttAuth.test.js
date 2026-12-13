@@ -83,6 +83,8 @@ test('client non authentifié : rien n\'est autorisé', async () => {
 
 test('sanitizeTelemetry ne garde que des nombres finis', () => {
   assert.deepEqual(sanitizeTelemetry({ temp: 'abc', hum: 55, light: 1e999, gas: '1200', soil: null, extra: 1 }),
-    { temp: null, hum: 55, light: null, gas: null, soil: null, bin: null });
-  assert.deepEqual(sanitizeTelemetry(null), { temp: null, hum: null, light: null, gas: null, soil: null, bin: null });
+    { temp: null, hum: 55, light: null, gas: null, soil: null, bin: null, lightDigital: null });
+  assert.deepEqual(sanitizeTelemetry(null), { temp: null, hum: null, light: null, gas: null, soil: null, bin: null, lightDigital: null });
+  assert.equal(sanitizeTelemetry({ light: 0, lightDigital: 1 }).lightDigital, 1);
+  assert.equal(sanitizeTelemetry({ lightDigital: 'oui' }).lightDigital, null);
 });

@@ -23,7 +23,7 @@ import { setupMqttSecurity, sanitizeTelemetry } from './security/mqttAuth.js';
 import { securityHeaders, requireSameOrigin, sameOrigin, SqliteSessionStore } from './security/http.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const HTTP_PORT = Number(process.env.PORT || 3000);
+const HTTP_PORT = Number(process.env.PORT || 3002);
 const MQTT_PORT = Number(process.env.MQTT_PORT || 1883);
 
 // ---------------------------------------------------------------------
@@ -340,12 +340,45 @@ function describe(c) {
   }
 }
 
+// Module de la maison nécessaire à une commande (cf. MOD_* dans config.h de l'ESP32).
+const MODULE_NAMES = { eclairage: 'Éclairage (M2)', climat: 'Climat (M3)', portail: 'Portail (M7)', arrosage: 'Arrosage (M8)' };
+function moduleFor(c) {
+  if (LAMPS.includes(c.target) || c.target === 'lights' || c.target === 'ext') return 'eclairage';
+  if (c.target === 'fan') return 'climat';
+  if (c.target === 'water_pump' || c.target === 'water' || c.action === 'water') return 'arrosage';
+  if (c.action === 'gate') return 'portail';
+  return null;
+}
+// Un module absent n'est refusé que si la carte publie la liste de ses modules
+// (ancien firmware ou simulateur sans liste : tout est autorisé).
+function moduleMissing(c) {
+  const m = moduleFor(c);
+  const mods = live.state?.modules;
+  return m && isObj(mods) && mods[m] === false ? MODULE_NAMES[m] : null;
+}
+
 app.post('/api/command', needLogin, (req, res) => {
   const c = buildCommand(req.body || {});
   if (!c) return res.status(400).json({ error: 'Commande invalide' });
   if (!live.online) return res.status(503).json({ error: 'La maison est hors ligne' });
+  const missing = moduleMissing(c);
+  if (missing) return res.status(409).json({ error: `Module non installé : ${missing}` });
   mqttPublish(T.cmd, { ...c, by: req.session.user.username });
   audit(req.session.user.username, c.action, describe(c));
+  res.json({ ok: true });
+});
+
+// Toutes les lampes d'un coup (page « Lampes », bêta) : relayé en 4 commandes « set »
+// que le firmware connaît déjà ; une seule ligne dans le journal.
+app.post('/api/lamps', needLogin, (req, res) => {
+  const value = req.body?.value;
+  if (typeof value !== 'boolean') return res.status(400).json({ error: 'Commande invalide' });
+  if (!live.online) return res.status(503).json({ error: 'La maison est hors ligne' });
+  const missing = moduleMissing({ action: 'set', target: LAMPS[0] });
+  if (missing) return res.status(409).json({ error: `Module non installé : ${missing}` });
+  const by = req.session.user.username;
+  for (const target of LAMPS) mqttPublish(T.cmd, { action: 'set', target, value, by });
+  audit(by, 'set', `Toutes les lampes ${value ? 'allumées' : 'éteintes'}`);
   res.json({ ok: true });
 });
 

@@ -32,6 +32,11 @@ void menu() {
   Serial.println("  13 Buzzer                  14 Servo du portail");
   Serial.println("  15 Relais ventilateur      16 Relais pompe arrosage");
   Serial.println("  17 Relais pompe incendie (3 s seulement, bac rempli !)");
+  Serial.println(" Tests de module (fonction complète, sans Wi-Fi, 0 pour arrêter)");
+  Serial.println("  21 M2 Éclairage : LDR -> 4 LED     22 M3 Climat : DHT11 -> ventilateur");
+  Serial.println("  23 M4 Gaz : MQ-2 -> sirène          24 M5 Incendie : flamme -> pompe (3 s max)");
+  Serial.println("  25 M6 Intrusion : PIR -> bip        26 M7 Portail : badge -> servo + LED verte");
+  Serial.println("  27 M8 Arrosage : sol sec -> pompe   28 M9 Poubelle : distance -> % + LED rouge");
   Serial.println("  0  Arrêter / afficher ce menu");
   Serial.println("========================================");
 }
@@ -73,12 +78,112 @@ void runOnce(int n) {
   }
 }
 
+// ---------- Tests de module : capteur + actionneur ensemble ----------
+const int MOD_SEUIL_LUMIERE = 30;     // %   (comme DEF_LIGHT_DARK)
+const float MOD_TEMP_ON = 28.0;       // °C  (comme DEF_TEMP_ON)
+const int MOD_SEUIL_GAZ = 1800;       // brut (comme DEF_GAS_LIMIT, à calibrer)
+unsigned long pumpStartMs = 0;
+
+void allOff() {
+  int leds[] = {PIN_LED_SALON, PIN_LED_CUISINE, PIN_LED_CHAMBRE, PIN_LED_EXT, PIN_LED_GREEN, PIN_LED_RED, PIN_BUZZER};
+  for (int p : leds) digitalWrite(p, LOW);
+  relayWrite(PIN_RELAY_FAN, false); relayWrite(PIN_RELAY_WATER, false); relayWrite(PIN_RELAY_FIRE, false);
+  pumpStartMs = 0;
+}
+
+float distanceCm() {
+  digitalWrite(PIN_US_TRIG, LOW); delayMicroseconds(2);
+  digitalWrite(PIN_US_TRIG, HIGH); delayMicroseconds(10);
+  digitalWrite(PIN_US_TRIG, LOW);
+  unsigned long us = pulseIn(PIN_US_ECHO, HIGH, 25000UL);
+  return us ? us / 58.0 : -1;
+}
+
+void moduleTest() {
+  switch (current) {
+    case 21: {   // M2 : LDR -> 4 LED
+      int leds[] = {PIN_LED_SALON, PIN_LED_CUISINE, PIN_LED_CHAMBRE, PIN_LED_EXT};
+#if LDR_NUMERIQUE
+      bool nuit = digitalRead(PIN_LDR) == LDR_DO_SOMBRE;
+      for (int p : leds) digitalWrite(p, nuit);
+      Serial.printf("M2 DO=%d -> %s : cachez le capteur, les 4 LED doivent s'allumer (seuil : vis bleue)\n",
+                    digitalRead(PIN_LDR), nuit ? "NUIT, LED allumées" : "jour, LED éteintes");
+#else
+      int pct = map(analogRead(PIN_LDR), 0, 4095, 0, 100);
+      bool nuit = pct < MOD_SEUIL_LUMIERE;
+      for (int p : leds) digitalWrite(p, nuit);
+      Serial.printf("M2 lumière %3d %% -> %s (seuil %d %%) : cachez la LDR, les 4 LED doivent s'allumer\n",
+                    pct, nuit ? "NUIT, LED allumées" : "jour, LED éteintes", MOD_SEUIL_LUMIERE);
+#endif
+    } break;
+    case 22: {   // M3 : DHT11 -> relais ventilateur
+      float t = dht.readTemperature();
+      if (isnan(t)) { Serial.println("M3 : DHT11 ne répond pas"); break; }
+      bool on = t >= MOD_TEMP_ON;
+      relayWrite(PIN_RELAY_FAN, on);
+      Serial.printf("M3 %.1f °C -> ventilateur %s (marche à %.0f °C) : chauffez le capteur avec la main\n",
+                    t, on ? "EN MARCHE" : "arrêté", MOD_TEMP_ON);
+    } break;
+    case 23: {   // M4 : MQ-2 -> sirène + LED rouge
+      int g = analogRead(PIN_MQ2);
+      bool alarme = g > MOD_SEUIL_GAZ;
+      digitalWrite(PIN_LED_RED, alarme); digitalWrite(PIN_BUZZER, alarme);
+      Serial.printf("M4 gaz %4d / seuil %d -> %s (attendez 2 min de chauffe)\n", g, MOD_SEUIL_GAZ, alarme ? "ALARME" : "calme");
+    } break;
+    case 24: {   // M5 : flamme -> pompe d'extinction, 3 s au maximum
+      bool v = digitalRead(PIN_FLAME);
+      bool flamme = FLAME_ACTIVE_LOW ? !v : v;
+      if (flamme && pumpStartMs == 0) pumpStartMs = millis();
+      bool pompe = flamme && millis() - pumpStartMs < 3000;
+      if (!flamme) pumpStartMs = 0;
+      relayWrite(PIN_RELAY_FIRE, pompe); digitalWrite(PIN_LED_RED, flamme); digitalWrite(PIN_BUZZER, flamme);
+      Serial.printf("M5 flamme %s -> pompe %s, sirène %s\n", flamme ? "VUE" : "non", pompe ? "EN MARCHE" : "arrêtée", flamme ? "ON" : "off");
+    } break;
+    case 25: {   // M6 : PIR -> bip
+      bool m = digitalRead(PIN_PIR);
+      digitalWrite(PIN_BUZZER, m); digitalWrite(PIN_LED_RED, m);
+      Serial.printf("M6 PIR %s\n", m ? "MOUVEMENT -> bip" : "calme (attendez 60 s après la mise sous tension)");
+    } break;
+    case 26:     // M7 : badge -> servo + LED verte (tout badge accepté ici)
+      if (rfid.PICC_IsNewCardPresent() && rfid.PICC_ReadCardSerial()) {
+        rfid.PICC_HaltA();
+        Serial.println("M7 badge lu -> portail ouvert 3 s");
+        digitalWrite(PIN_LED_GREEN, HIGH); servo.write(SERVO_OPEN_DEG); delay(3000);
+        servo.write(SERVO_CLOSED_DEG); digitalWrite(PIN_LED_GREEN, LOW);
+        Serial.println("M7 portail refermé");
+      }
+      break;
+    case 27: {   // M8 : sol sec -> pompe d'arrosage, 5 s au maximum
+      int raw = analogRead(PIN_SOIL);
+      int pct = constrain(map(raw, SOIL_RAW_DRY, SOIL_RAW_WET, 0, 100), 0, 100);
+      bool sec = pct < DEF_SOIL_DRY;
+      if (sec && pumpStartMs == 0) pumpStartMs = millis();
+      bool pompe = sec && millis() - pumpStartMs < 5000;
+      if (!sec) pumpStartMs = 0;
+      relayWrite(PIN_RELAY_WATER, pompe);
+      Serial.printf("M8 sol %3d %% (brut %d) -> %s\n", pct, raw, pompe ? "ARROSAGE" : (sec ? "sec, pompe coupée après 5 s" : "humide, pompe arrêtée"));
+    } break;
+    case 28: {   // M9 : distance -> remplissage
+      float d = distanceCm();
+      if (d < 0) { Serial.println("M9 : pas d'écho"); break; }
+      int fill = constrain((int)((1.0 - d / DEF_BIN_DEPTH_CM) * 100), 0, 100);
+      digitalWrite(PIN_LED_RED, fill >= DEF_BIN_FULL);
+      Serial.printf("M9 %.1f cm -> poubelle pleine à %d %%%s\n", d, fill, fill >= DEF_BIN_FULL ? " : À VIDER (LED rouge)" : "");
+    } break;
+  }
+}
+
 void readContinuous() {
   switch (current) {
     case 1: {
+#if LDR_NUMERIQUE
+      Serial.printf("Module lumière DO=%d -> %s  (cachez-le : la valeur doit changer)\n",
+                    digitalRead(PIN_LDR), digitalRead(PIN_LDR) == LDR_DO_SOMBRE ? "SOMBRE" : "clair");
+#else
       int raw = analogRead(PIN_LDR);
       Serial.printf("LDR brut=%4d  -> %3d %%  (cachez la LDR : la valeur doit baisser)\n",
                     raw, map(raw, 0, 4095, 0, 100));
+#endif
     } break;
     case 2: {
       float t = dht.readTemperature(), h = dht.readHumidity();
@@ -138,6 +243,7 @@ void setup() {
   pinMode(PIN_FLAME, INPUT);
   pinMode(PIN_PIR, INPUT);
   pinMode(PIN_US_ECHO, INPUT);
+  pinMode(PIN_LDR, INPUT);
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);
 
@@ -158,10 +264,14 @@ void loop() {
   if (Serial.available()) {
     int n = Serial.parseInt();
     while (Serial.available()) Serial.read();   // vide la fin de ligne
-    if (n == 0) { current = 0; menu(); }
+    if (n == 0) { current = 0; allOff(); menu(); }
     else if (n >= 1 && n <= 8) {
       current = n;
       Serial.printf("\n--- Test %d en continu (0 pour arrêter) ---\n", n);
+    } else if (n >= 21 && n <= 28) {
+      allOff();
+      current = n;
+      Serial.printf("\n--- Test du module M%d en continu (0 pour arrêter) ---\n", n - 19);
     } else if (n >= 11 && n <= 17) {
       current = 0;
       Serial.printf("\n--- Test %d ---\n", n);
@@ -170,5 +280,6 @@ void loop() {
     }
   }
   unsigned long period = (current == 8) ? 200 : (current == 2 ? 2000 : 500);
-  if (current && millis() - tLast >= period) { tLast = millis(); readContinuous(); }
+  if (current >= 21) period = (current == 26) ? 200 : (current == 22 ? 2000 : 500);
+  if (current && millis() - tLast >= period) { tLast = millis(); if (current >= 21) moduleTest(); else readContinuous(); }
 }

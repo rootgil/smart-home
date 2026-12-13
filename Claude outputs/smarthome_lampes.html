@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartHome - Lampes</title>
+<script src="https://unpkg.com/mqtt@5/dist/mqtt.min.js"></script>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --txt:#1d2430; --muted:#6b7280; --on:#f5b301; --off:#d6d9de; --ok:#16a34a; --ko:#dc2626; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171c; --card:#1e232b; --txt:#e7e9ec; --muted:#9aa3ad; --off:#3a414c; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui, sans-serif; background:var(--bg); color:var(--txt); }
+  main { max-width:720px; margin:0 auto; padding:24px 16px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .statut { font-size:14px; color:var(--muted); margin-bottom:20px; }
+  .pastille { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--ko); margin-right:6px; }
+  .pastille.ok { background:var(--ok); }
+  .grille { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .lampe { background:var(--card); border-radius:12px; padding:18px; text-align:center; cursor:pointer; border:2px solid transparent; transition:.2s; user-select:none; }
+  .lampe:hover { border-color:var(--off); }
+  .ampoule { width:56px; height:56px; margin:0 auto 10px; border-radius:50%; background:var(--off); transition:.2s; }
+  .lampe.on .ampoule { background:var(--on); box-shadow:0 0 24px var(--on); }
+  .nom { font-weight:600; }
+  .etat { font-size:13px; color:var(--muted); }
+  .actions { display:flex; gap:12px; margin-top:16px; flex-wrap:wrap; }
+  button { flex:1; padding:14px; border:0; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; }
+  .tout-on { background:var(--on); color:#1d2430; }
+  .tout-off { background:var(--off); color:var(--txt); }
+  details { margin-top:24px; font-size:14px; }
+  input { width:100%; padding:8px; border-radius:8px; border:1px solid var(--off); background:var(--card); color:var(--txt); margin:4px 0 10px; }
+  pre { background:var(--card); padding:10px; border-radius:8px; font-size:12px; max-height:180px; overflow:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SmartHome - Lampes</h1>
+  <div class="statut"><span id="pastille" class="pastille"></span><span id="statut">Connexion au broker...</span></div>
+
+  <div class="grille" id="grille"></div>
+  <div class="actions">
+    <button class="tout-on" onclick="envoyer('lampes/set','ON')">Tout allumer</button>
+    <button class="tout-off" onclick="envoyer('lampes/set','OFF')">Tout eteindre</button>
+  </div>
+
+  <details>
+    <summary>Reglages et journal</summary>
+    <label>Prefixe MQTT (le meme que MQTT_PREFIX dans le code ESP32)</label>
+    <input id="prefixe" value="smarthome-gsh" onchange="reconnecter()">
+    <pre id="journal"></pre>
+  </details>
+</main>
+
+<script>
+const BROKER = "wss://broker.hivemq.com:8884/mqtt";
+const NOMS = ["Lampe 1", "Lampe 2", "Lampe 3", "Lampe 4"];
+let client, prefixe;
+
+const grille = document.getElementById("grille");
+NOMS.forEach((nom, i) => {
+  const d = document.createElement("div");
+  d.className = "lampe"; d.id = "lampe" + (i + 1);
+  d.innerHTML = `<div class="ampoule"></div><div class="nom">${nom}</div><div class="etat">?</div>`;
+  d.onclick = () => envoyer(`lampe/${i + 1}/set`, "TOGGLE");
+  grille.appendChild(d);
+});
+
+function log(msg) {
+  const j = document.getElementById("journal");
+  j.textContent = new Date().toLocaleTimeString() + "  " + msg + "\n" + j.textContent;
+}
+
+function setStatut(texte, ok) {
+  document.getElementById("statut").textContent = texte;
+  document.getElementById("pastille").className = "pastille" + (ok ? " ok" : "");
+}
+
+function envoyer(sousTopic, payload) {
+  if (!client || !client.connected) return log("Pas connecte au broker");
+  client.publish(`${prefixe}/${sousTopic}`, payload);
+  log(`envoye ${prefixe}/${sousTopic} : ${payload}`);
+}
+
+function reconnecter() {
+  if (client) client.end(true);
+  prefixe = document.getElementById("prefixe").value.trim();
+  client = mqtt.connect(BROKER, { clientId: "web-" + Math.random().toString(16).slice(2, 8) });
+
+  client.on("connect", () => {
+    setStatut("Broker connecte, en attente de l'ESP32...", false);
+    client.subscribe(`${prefixe}/lampe/+/etat`);
+    client.subscribe(`${prefixe}/statut`);
+    log("connecte au broker");
+  });
+  client.on("message", (topic, msg) => {
+    const v = msg.toString();
+    log(`recu ${topic} : ${v}`);
+    if (topic === `${prefixe}/statut`) {
+      setStatut(v === "online" ? "ESP32 en ligne" : "ESP32 hors ligne", v === "online");
+      return;
+    }
+    const m = topic.match(/lampe\/(\d)\/etat$/);
+    if (m) {
+      const el = document.getElementById("lampe" + m[1]);
+      el.classList.toggle("on", v === "ON");
+      el.querySelector(".etat").textContent = v === "ON" ? "Allumee" : "Eteinte";
+    }
+  });
+  client.on("close", () => setStatut("Deconnecte du broker", false));
+  client.on("error", e => log("erreur : " + e.message));
+}
+
+reconnecter();
+</script>
+</body>
+</html>

@@ -20,17 +20,56 @@
 #define MQTT_USER      "esp32"
 #define MQTT_PASS      "A_RECOPIER_DEPUIS_LA_CONSOLE"
 
+// ---------- WiFiManager : Wi-Fi configuré depuis un téléphone ----------
+// 1 = au premier démarrage (ou si le Wi-Fi enregistré a disparu), l'ESP32 crée
+//     le réseau WM_AP_NAME. S'y connecter avec un téléphone : la page de
+//     configuration s'ouvre (sinon http://192.168.4.1). On y choisit le Wi-Fi,
+//     l'IP du serveur et le mot de passe MQTT, enregistrés dans la carte.
+//     WIFI_SSID / WIFI_PASSWORD ne servent plus ; MQTT_HOST / MQTT_PASS ne
+//     sont que des valeurs par défaut.
+//     BOOT maintenu 5 s (carte démarrée) : oublie le Wi-Fi et rouvre le portail.
+//     La maison continue de tourner (sécurité comprise) pendant la configuration.
+// 0 = Wi-Fi fixé par WIFI_SSID / WIFI_PASSWORD (ancien fonctionnement).
+#define USE_WIFIMANAGER 1
+#define WM_AP_NAME      "SmartHome-Config"
+#define WM_AP_PASS      "smarthome123"     // 8 caractères minimum : changez-le
+#define PIN_WIFI_RESET  0                  // bouton BOOT de la carte
+
 // Fuseau horaire du Bénin (UTC+1, pas d'heure d'été)
 #define TZ_INFO        "WAT-1"
 #define NTP_SERVER     "pool.ntp.org"
 
-// ---------- Brochage (voir le dossier technique) ----------
+// ---------- Modules installés (travail module par module) ----------
+// Mettez 1 quand le module est câblé ET validé avec test_composants,
+// laissez 0 sinon. Un module à 0 n'est pas lu, ne déclenche aucune alarme
+// et apparaît « Non installé » dans l'application.
+// Ordre conseillé (fichier de suivi Excel) : M2 → M9.
+#define MOD_ECLAIRAGE  0   // M2 : LDR + LED salon, cuisine, chambre, cour
+#define MOD_CLIMAT     0   // M3 : DHT11 + relais ventilateur
+#define MOD_GAZ        0   // M4 : MQ-2 (buzzer et LED rouge toujours actifs)
+#define MOD_INCENDIE   0   // M5 : capteur de flamme + relais pompe d'extinction
+#define MOD_INTRUSION  0   // M6 : PIR + scénarios Absent / Nuit
+#define MOD_PORTAIL    0   // M7 : RFID RC522 + servo + LED verte
+#define MOD_ARROSAGE   0   // M8 : capteur de sol + relais pompe d'arrosage
+#define MOD_POUBELLE   0   // M9 : HC-SR04
+#define MOD_WIFI       1   // M10 : 0 = maison autonome, sans Wi-Fi ni serveur
+
+// Affiche toutes les 5 s les mesures des modules actifs dans le moniteur série
+#define SERIAL_TABLEAU 1
+
+// ---------- Brochage : ESP32 DevKit 38 broches (dossier d'architecture, fig. 1) ----------
 // Entrées analogiques (ADC1 uniquement : ADC2 ne marche pas avec le Wi-Fi)
 #define PIN_LDR        34
+// Capteur de lumière :
+//   1 = module à 3 broches VCC / GND / DO (LM393, vis bleue) : sortie tout ou rien
+//   0 = LDR seule + résistance 10k : lecture analogique en %
+#define LDR_NUMERIQUE  1
+// Niveau de DO quand il fait SOMBRE (mettez LOW si les LED s'allument en plein jour)
+#define LDR_DO_SOMBRE  HIGH
 #define PIN_MQ2        35   // via pont diviseur 10k / 10k
-#define PIN_SOIL       36   // VP
+#define PIN_SOIL       36   // broche SP (VP)
 // Entrées numériques
-#define PIN_FLAME      39   // VN, sortie DO du module flamme (active à LOW)
+#define PIN_FLAME      39   // broche SN (VN), sortie DO du module flamme (active à LOW)
 #define PIN_DHT        4
 #define PIN_PIR        27
 #define PIN_US_ECHO    14   // via pont diviseur 1k / 2k
