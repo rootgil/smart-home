@@ -219,7 +219,16 @@ void applyOutputs() {
   digitalWrite(PIN_LED_RED, alarm || (millis() < redUntilMs));
 }
 
-void beepTimes(int count);                  // définie plus bas (buzzer)
+// ---------------------------------------------------------------------
+// Buzzer : chaque déclenchement est journalisé AVANT le son
+// (moniteur série « [BUZZER] » + événement dans le journal de l'application)
+// ---------------------------------------------------------------------
+void logBuzzer(const String& reason, const char* source = "auto") {
+  Serial.printf("[BUZZER] %s\n", reason.c_str());
+  publishEvent("buzzer", "info", "Buzzer : " + reason, source);
+}
+void shortBeep(unsigned long ms, const char* reason, const char* source = "auto");
+void beepTimes(int count, const char* reason, const char* source = "auto");
 
 // Couvercle de la poubelle : fixe l'angle visé, taskBinLid() y va en douceur
 void setBinLid(bool open, const char* source) {
@@ -228,7 +237,7 @@ void setBinLid(bool open, const char* source) {
   if (st.binLidOpen == open) return;
   st.binLidOpen = open;
 #ifdef BIN_BEEP_COUNT
-  if (open && BIN_BEEP_COUNT > 0) beepTimes(BIN_BEEP_COUNT);   // bip bip bip : la poubelle s'ouvre
+  if (open && BIN_BEEP_COUNT > 0) beepTimes(BIN_BEEP_COUNT, "ouverture de la poubelle", source);   // bip bip bip
 #endif
   binLidTarget = open ? BIN_LID_OPEN_DEG : BIN_LID_CLOSED_DEG;
   publishEvent(open ? "bin_open" : "bin_close", "info",
@@ -273,7 +282,10 @@ void setWaterPump(bool on, const char* source, const char* why) {
   markDirty();
 }
 
-void shortBeep(unsigned long ms) { beepUntilMs = millis() + ms; }
+void shortBeep(unsigned long ms, const char* reason, const char* source) {
+  logBuzzer(reason, source);
+  beepUntilMs = millis() + ms;
+}
 
 // Série de bips courts (ouverture de la poubelle)
 #ifndef BIN_BEEP_MS
@@ -281,7 +293,10 @@ void shortBeep(unsigned long ms) { beepUntilMs = millis() + ms; }
 #endif
 int beepsLeft = 0;
 unsigned long beepPhaseMs = 0;
-void beepTimes(int count) { beepsLeft = count; beepPhaseMs = millis(); }
+void beepTimes(int count, const char* reason, const char* source) {
+  logBuzzer(String(reason) + " (" + count + " bips)", source);
+  beepsLeft = count; beepPhaseMs = millis();
+}
 
 void updateBuzzer() {
   unsigned long now = millis();
@@ -302,6 +317,16 @@ void updateBuzzer() {
 
 void updateSiren() {
   BuzzMode want = (st.fire || st.gasAlarm || st.intrusion) ? BUZZ_SIREN : BUZZ_OFF;
+  if (want == BUZZ_SIREN && buzzMode != BUZZ_SIREN) {
+    String why;
+    if (st.fire)      why += "incendie ";
+    if (st.gasAlarm)  why += "gaz/fumée ";
+    if (st.intrusion) why += "intrusion ";
+    why.trim();
+    logBuzzer("sirène déclenchée (" + why + ")");
+  } else if (want == BUZZ_OFF && buzzMode == BUZZ_SIREN) {
+    Serial.println("[BUZZER] sirène arrêtée");
+  }
   buzzMode = want;
 }
 
@@ -440,12 +465,12 @@ void taskRfid() {
   if (badgeAllowed(uid)) {
     deniedCount = 0;
     digitalWrite(PIN_LED_GREEN, HIGH);
-    shortBeep(80);
+    shortBeep(80, "badge accepté", "badge");
     setGate(true, "badge");
     publishEvent("access_granted", "info", "Accès accordé au badge " + uid, "badge");
   } else {
     deniedCount++;
-    shortBeep(600);
+    shortBeep(600, "badge refusé", "badge");
     redUntilMs = millis() + 1500;
     publishEvent("access_denied", "info", "Badge inconnu " + uid, "badge");
     if (deniedCount >= 3) {
@@ -699,6 +724,7 @@ void handleCommand(JsonDocument& d) {
     } else if (target == "fan") {
       st.fan = v; st.autoFan = false; markDirty();
     } else if (target == "buzzer") {
+      if (v && !st.buzzer) logBuzzer("activé depuis l'application par " + by, src);
       st.buzzer = v; buzzerOnMs = millis(); markDirty();
     } else if (target == "water_pump") {
       setWaterPump(v, src, v ? "Arrosage manuel démarré" : "Arrosage manuel arrêté");
