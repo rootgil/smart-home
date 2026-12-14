@@ -74,14 +74,14 @@
 
 // ---------- Brochage : ESP32 DevKit 38 broches (dossier d'architecture, fig. 1) ----------
 // Entrées analogiques (ADC1 uniquement : ADC2 ne marche pas avec le Wi-Fi)
-#define PIN_LDR        32   // câblage réel de la maquette (G32)
+#define PIN_LDR        34
 // Capteur de lumière :
 //   1 = module à 3 broches VCC / GND / DO (LM393, vis bleue) : sortie tout ou rien
 //   0 = LDR seule + résistance 10k : lecture analogique en %
 #define LDR_NUMERIQUE  1
 // Niveau de DO quand il fait SOMBRE (mettez LOW si les LED s'allument en plein jour)
 #define LDR_DO_SOMBRE  HIGH
-#define PIN_MQ2        35   // via pont diviseur 10k / 10k
+#define PIN_MQ2        32   // via pont diviseur 10k / 10k   (câblage réel de la maquette : G32)
 #define PIN_SOIL       36   // broche SP (VP)
 // Entrées numériques
 #define PIN_FLAME      39   // broche SN (VN), sortie DO du module flamme (active à LOW)
@@ -102,7 +102,7 @@
 #define PIN_BUZZER       26
 #define PIN_SERVO        13
 #define PIN_RELAY_FAN    33
-#define PIN_RELAY_WATER  23   // G32 pris par la photorésistance
+#define PIN_RELAY_WATER  23   // G32 pris par le capteur de gaz
 #define PIN_RELAY_FIRE   25   // inutilisée si POMPE_UNIQUE 1
 
 // Une seule pompe sur la maquette : le relais G23 sert à l'arrosage ET à

@@ -1024,7 +1024,7 @@ void taskConnect() {
 void printTableau() {
   Serial.print("[TABLEAU]");
   if (MOD_ECLAIRAGE) {
-    if (LDR_NUMERIQUE) Serial.printf(" lumière %s", darkNow ? "nuit" : "jour");
+    if (LDR_NUMERIQUE) Serial.printf(" lumière %s (DO G%d = %s)", darkNow ? "nuit" : "jour", PIN_LDR, digitalRead(PIN_LDR) ? "HIGH" : "LOW");
     else               Serial.printf(" lumière %d%% (%s)", s.light, darkNow ? "nuit" : "jour");
     // diagnostic : mode de l'éclairage et état de chaque lampe (1 = allumée)
     Serial.printf(" | éclairage %s%s | lampes salon %d cuisine %d chambre %d cour %d",
