@@ -63,7 +63,8 @@
 #define MOD_INCENDIE   1   // M5 : capteur de flamme + relais pompe d'extinction
 #define MOD_INTRUSION  0   // M6 : PIR + scénarios Absent / Nuit
 #define MOD_PORTAIL    0   // M7 : RFID RC522 + servo + LED verte
-#define MOD_ARROSAGE   0   // M8 : capteur de sol + relais pompe d'arrosage
+#define MOD_ARROSAGE   1   // M8 : capteur de sol + relais pompe d'arrosage
+#define CAPTEUR_SOL    0   // 1 = capteur d'humidité du sol branché sur G36 ; 0 = pompe seule (arrêt à 2 min max)
 #define MOD_POUBELLE   1   // M9 : HC-SR04
 #define MOD_COUVERCLE  1   // M9 bis : servo du couvercle de la poubelle (bouton de l'application)
 #define MOD_WIFI       1   // M10 : 0 = maison autonome, sans Wi-Fi ni serveur

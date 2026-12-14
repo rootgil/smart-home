@@ -68,6 +68,9 @@
 #define MOD_POUBELLE  1
 #define MOD_WIFI      1
 #endif
+#ifndef CAPTEUR_SOL
+#define CAPTEUR_SOL 1
+#endif
 #ifndef SERIAL_TABLEAU
 #define SERIAL_TABLEAU 0
 #endif
@@ -522,7 +525,7 @@ void taskComfort() {
 // Tâche arrosage (1 s)
 // ---------------------------------------------------------------------
 void taskWater() {
-  s.soil = readSoilPct();
+  s.soil = CAPTEUR_SOL ? readSoilPct() : 0;  // sans capteur : sol considéré sec
   unsigned long now = millis();
 
   // sécurité : jamais plus de 2 minutes
@@ -530,7 +533,7 @@ void taskWater() {
     setWaterPump(false, "auto", "Arrosage arrêté : durée maximale atteinte");
   }
   // objectif atteint
-  if (st.waterPump && s.soil >= cfg.soilTarget) {
+  if (CAPTEUR_SOL && st.waterPump && s.soil >= cfg.soilTarget) {
     setWaterPump(false, "auto", "Arrosage terminé : humidité visée atteinte");
   }
 
@@ -777,7 +780,7 @@ void publishTelemetry() {
   if (MOD_ECLAIRAGE) d["light"] = s.light;
   if (MOD_ECLAIRAGE && LDR_NUMERIQUE) d["lightDigital"] = 1;   // l'application affiche Jour / Nuit
   if (MOD_GAZ)       d["gas"]   = s.gas;
-  if (MOD_ARROSAGE)  d["soil"]  = s.soil;
+  if (MOD_ARROSAGE && CAPTEUR_SOL) d["soil"] = s.soil;
   if (MOD_POUBELLE && !BIN_US_APPROCHE) d["bin"] = s.bin;   // en mode approche, pas de remplissage
   if (MOD_INCENDIE)  d["flame"] = s.flame;
   if (MOD_INTRUSION) d["motion"] = s.motion;
@@ -966,10 +969,13 @@ void printTableau() {
   if (MOD_INCENDIE)  Serial.printf(" | flamme %s%s", s.flame ? "OUI" : "non", st.fire ? " INCENDIE" : "");
   if (MOD_INTRUSION) Serial.printf(" | PIR %s %s", s.motion ? "mouvement" : "calme", st.alarmArmed ? "(armé)" : "");
   if (MOD_PORTAIL)   Serial.printf(" | portail %s", st.gateOpen ? "ouvert" : "fermé");
-  if (MOD_ARROSAGE)  Serial.printf(" | sol %d%% pompe %s", s.soil, st.waterPump ? "ON" : "off");
+  if (MOD_ARROSAGE) {
+    if (CAPTEUR_SOL) Serial.printf(" | sol %d%%", s.soil);
+    Serial.printf(" | pompe arrosage %s", st.waterPump ? "ON" : "off");
+  }
   if (MOD_POUBELLE && !BIN_US_APPROCHE) Serial.printf(" | poubelle %d%%", s.bin);
   if (MOD_POUBELLE && BIN_US_APPROCHE) {
-    if (binDistCm < 0) Serial.print(" | ultrason : rien devant (ou câblage G15/G14 ?)");
+    if (binDistCm < 0) Serial.printf(" | ultrason : rien devant (ou câblage TRIG G%d / ECHO G%d ?)", PIN_US_TRIG, PIN_US_ECHO);
     else Serial.printf(" | ultrason %.0f cm", binDistCm);
   }
   if (MOD_COUVERCLE) Serial.printf(" | couvercle %s", st.binLidOpen ? "ouvert" : "fermé");
