@@ -71,6 +71,9 @@
 #define MOD_POUBELLE  1
 #define MOD_WIFI      1
 #endif
+#ifndef POMPE_UNIQUE
+#define POMPE_UNIQUE 0
+#endif
 #ifndef CAPTEUR_SOL
 #define CAPTEUR_SOL 1
 #endif
@@ -171,6 +174,8 @@ unsigned long tSerial = 0;
 unsigned long flameSinceMs = 0;
 unsigned long firePumpStartMs = 0, firePumpStopMs = 0;
 unsigned long waterStartMs = 0;
+bool waterByAuto = false;              // pompe lancée par l'automatisme (sinon : à la main)
+unsigned long waterPauseUntil = 0;     // pas de relance automatique avant cet instant
 unsigned long gateOpenedMs = 0;
 unsigned long binLidOpenedMs = 0, tBinLid = 0;
 int  binLidAngle = 0, binLidTarget = 0;   // couvercle : angle actuel et visé (mouvement doux)
@@ -223,8 +228,12 @@ void applyOutputs() {
   digitalWrite(PIN_LED_CHAMBRE, st.lampChambre);
   digitalWrite(PIN_LED_EXT,     st.lampExt);
   relayWrite(PIN_RELAY_FAN,   st.fan);
+#if POMPE_UNIQUE
+  relayWrite(PIN_RELAY_WATER, st.waterPump || st.firePump);   // même pompe pour les deux
+#else
   relayWrite(PIN_RELAY_WATER, st.waterPump);
   relayWrite(PIN_RELAY_FIRE,  st.firePump);
+#endif
   bool alarm = st.fire || st.gasAlarm || st.intrusion;
   digitalWrite(PIN_LED_RED, alarm || (millis() < redUntilMs));
 }
@@ -282,12 +291,14 @@ void setGate(bool open, const char* source) {
   markDirty();
 }
 
-void setWaterPump(bool on, const char* source, const char* why) {
+void setWaterPump(bool on, const char* source, const String& why) {
   if (!MOD_ARROSAGE) return;                  // pompe d'arrosage pas encore câblée
   if (on && st.fire) return;                  // l'eau va à l'extinction
   if (st.waterPump == on) return;
   st.waterPump = on;
-  if (on) waterStartMs = millis();
+  if (on) { waterStartMs = millis(); waterByAuto = strcmp(source, "auto") == 0; }
+  // arrêt à la main en mode auto : l'automatisme attend avant de relancer
+  if (!on && strcmp(source, "auto") != 0) waterPauseUntil = millis() + WATER_PAUSE_MS;
   publishEvent(on ? "water_start" : "water_stop", "info", why, source);
   markDirty();
 }
@@ -534,30 +545,48 @@ void taskComfort() {
 void taskWater() {
   s.soil = CAPTEUR_SOL ? readSoilPct() : 0;  // sans capteur : sol considéré sec
   unsigned long now = millis();
+  static unsigned long drySince = 0;          // depuis quand le sol est vu sec
 
   // sécurité : jamais plus de 2 minutes
   if (st.waterPump && now - waterStartMs >= WATER_MAX_MS) {
     setWaterPump(false, "auto", "Arrosage arrêté : durée maximale atteinte");
+    if (CAPTEUR_SOL) {
+      waterPauseUntil = now + WATER_PAUSE_MS;
+      publishEvent("water_skip", "info",
+                   "Sol toujours sec après 2 min (" + String(s.soil) + " %) : pause de 10 min, vérifiez le capteur et l'eau");
+    }
   }
-  // objectif atteint
-  if (CAPTEUR_SOL && st.waterPump && s.soil >= cfg.soilTarget) {
+  // objectif atteint (arrosage automatique seulement : un arrosage manuel va
+  // jusqu'à l'arrêt demandé ou aux 2 min de sécurité)
+  if (CAPTEUR_SOL && st.waterPump && waterByAuto && s.soil >= cfg.soilTarget) {
     setWaterPump(false, "auto", "Arrosage terminé : humidité visée atteinte");
   }
 
-  // déclenchement à l'heure programmée
-  if (!st.autoWater) return;
+  if (!st.autoWater) { drySince = 0; return; }
+
+#if CAPTEUR_SOL
+  // Mode auto avec capteur : arrosage déclenché par l'humidité du sol, à toute heure.
+  // Démarre sous « Sol sec » (vu 10 s de suite), s'arrête à « Humidité visée ».
+  if (st.waterPump || st.fire || (long)(now - waterPauseUntil) < 0) { drySince = 0; return; }
+  if (s.soil < cfg.soilDry) {
+    if (drySince == 0) drySince = now;
+    if (now - drySince >= WATER_DRY_CONFIRM_MS) {
+      drySince = 0;
+      setWaterPump(true, "auto", "Sol sec (" + String(s.soil) + " %) : arrosage automatique démarré");
+    }
+  } else {
+    drySince = 0;
+  }
+#else
+  // Mode auto sans capteur : arrosage programmé à heure fixe
   struct tm ti;
   if (!getLocalTime(&ti, 10)) return;         // heure pas encore connue
   if (ti.tm_hour == cfg.waterHour && ti.tm_min == cfg.waterMin &&
       ti.tm_yday != lastWaterDay) {
     lastWaterDay = ti.tm_yday;
-    if (s.soil < cfg.soilDry) {
-      setWaterPump(true, "auto", "Arrosage programmé démarré");
-    } else {
-      publishEvent("water_skip", "info",
-                   "Arrosage annulé : sol déjà humide (" + String(s.soil) + " %)");
-    }
+    setWaterPump(true, "auto", "Arrosage programmé démarré");
   }
+#endif
 }
 
 // ---------------------------------------------------------------------
@@ -1002,12 +1031,15 @@ void setup() {
 
   int outs[] = {PIN_LED_SALON, PIN_LED_CUISINE, PIN_LED_CHAMBRE, PIN_LED_EXT,
                 PIN_LED_GREEN, PIN_LED_RED, PIN_BUZZER, PIN_US_TRIG,
-                PIN_RELAY_FAN, PIN_RELAY_WATER, PIN_RELAY_FIRE};
+                PIN_RELAY_FAN, PIN_RELAY_WATER};
   for (int p : outs) pinMode(p, OUTPUT);
   // relais au repos dès le démarrage
   relayWrite(PIN_RELAY_FAN, false);
   relayWrite(PIN_RELAY_WATER, false);
+#if !POMPE_UNIQUE
+  pinMode(PIN_RELAY_FIRE, OUTPUT);
   relayWrite(PIN_RELAY_FIRE, false);
+#endif
 
   pinMode(PIN_FLAME, INPUT);       // GPIO 39 : pas de résistance interne
   pinMode(PIN_LDR, INPUT);         // GPIO 34 : entrée seule (module DO ou LDR)

@@ -318,7 +318,9 @@ function renderTelemetry() {
     ? (t.light < (settings.lightDark ?? 30) ? 'Capteur : il fait sombre (lampes allumées en automatique)'
                                             : 'Capteur : il fait jour (lampes éteintes en automatique)')
     : 'Capteur : pas encore de mesure';
-  $('[data-water-info]').textContent = `Auto à ${pad(settings.waterHour ?? 7)}:${pad(settings.waterMin ?? 0)} si sol < ${settings.soilDry} %`;
+  $('[data-water-info]').textContent = typeof t.soil === 'number'
+    ? `Auto : arrose sous ${settings.soilDry} %, s'arrête à ${settings.soilTarget} %`
+    : `Auto à ${pad(settings.waterHour ?? 7)}:${pad(settings.waterMin ?? 0)} (pas de capteur de sol)`;
 }
 
 const setChip = (el, cls, text) => { el.className = `chip ${cls}`; el.textContent = text; };

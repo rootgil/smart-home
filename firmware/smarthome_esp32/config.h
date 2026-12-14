@@ -103,7 +103,12 @@
 #define PIN_SERVO        13
 #define PIN_RELAY_FAN    33
 #define PIN_RELAY_WATER  23   // G32 pris par la photorésistance
-#define PIN_RELAY_FIRE   25
+#define PIN_RELAY_FIRE   25   // inutilisée si POMPE_UNIQUE 1
+
+// Une seule pompe sur la maquette : le relais G23 sert à l'arrosage ET à
+// l'extinction d'incendie (la pompe tourne si l'un des deux la demande).
+// Mettre 0 si une 2e pompe d'extinction est branchée sur son relais G25.
+#define POMPE_UNIQUE     1
 
 // Les modules relais SRD-05VDC se commandent en général au niveau bas.
 // Mettre false si le relais colle quand la sortie est à HIGH.
@@ -164,5 +169,7 @@
 #define FIRE_PUMP_MAX_MS   30000UL  // un cycle d'extinction dure 30 s au plus
 #define FIRE_PUMP_REST_MS  5000UL   // pause entre deux cycles
 #define WATER_MAX_MS       120000UL // arrosage : 2 minutes au maximum
+#define WATER_DRY_CONFIRM_MS 10000UL // sol vu sec pendant 10 s avant de lancer la pompe
+#define WATER_PAUSE_MS     600000UL // 10 min sans relance auto : après 2 min max, ou après un arrêt manuel
 #define WARMUP_MS          60000UL  // chauffe du MQ-2 et stabilisation du PIR
 #define MAX_BADGES         10
