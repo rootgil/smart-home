@@ -436,10 +436,12 @@ void taskSecurity() {
   if (MOD_GAZ && warm) {
     if (!st.gasAlarm && s.gas > cfg.gasLimit) {
       st.gasAlarm = true;
-      publishEvent("gas", "critical", "Détection de fumée ou de gaz (MQ-2, valeur " + String(s.gas) + ")");
+      st.fan = true;                            // ventilateur en marche pour évacuer la fumée / le gaz
+      publishEvent("gas", "critical", "Détection de fumée ou de gaz (MQ-2, valeur " + String(s.gas) + ") : ventilateur en marche");
       markDirty();
     } else if (st.gasAlarm && s.gas < cfg.gasLimit * 0.85) {   // hystérésis 15 %
       st.gasAlarm = false;
+      st.fan = false;                           // en auto, le climat le relancera s'il fait chaud
       publishEvent("gas_end", "info", "Fin de la détection de fumée ou de gaz : niveau revenu à la normale");
       markDirty();
     }
@@ -532,7 +534,7 @@ void taskComfort() {
 
   if (MOD_CLIMAT && st.autoFan && !isnan(s.temp)) {
     if (!st.fan && s.temp >= cfg.tempOn)  { st.fan = true;  markDirty(); }
-    if (st.fan  && s.temp <= cfg.tempOff) { st.fan = false; markDirty(); }
+    if (st.fan  && s.temp <= cfg.tempOff && !st.gasAlarm) { st.fan = false; markDirty(); }
   }
 
   // LED verte : s'éteint une fois le portail refermé
@@ -761,6 +763,7 @@ void handleCommand(JsonDocument& d) {
       if (target == "lamp_ext") st.autoExt = false; else st.autoLights = false;
       markDirty();
     } else if (target == "fan") {
+      if (!v && st.gasAlarm) return;          // on ne coupe pas le ventilateur pendant une alarme gaz
       st.fan = v; st.autoFan = false; markDirty();
     } else if (target == "buzzer") {
       if (v && !st.buzzer) logBuzzer("activé depuis l'application par " + by, src);
