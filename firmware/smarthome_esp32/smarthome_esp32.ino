@@ -432,7 +432,15 @@ void taskSecurity() {
   }   // fin MOD_INCENDIE
 
   // --- Gaz (module M4) ---
-  if (MOD_GAZ) s.gas = analogRead(PIN_MQ2);
+  if (MOD_GAZ) {
+    // MQ-2 bruité : moyenne de 16 lectures, puis lissage (évite les sauts et les fausses alarmes)
+    long sum = 0;
+    for (int i = 0; i < 16; i++) sum += analogRead(PIN_MQ2);
+    static float gasFilt = -1;
+    float raw = sum / 16.0f;
+    gasFilt = (gasFilt < 0) ? raw : gasFilt * 0.8f + raw * 0.2f;
+    s.gas = (int)(gasFilt + 0.5f);
+  }
   if (MOD_GAZ && warm) {
     if (!st.gasAlarm && s.gas > cfg.gasLimit) {
       st.gasAlarm = true;
@@ -1011,6 +1019,14 @@ void printTableau() {
   if (MOD_ARROSAGE) {
     if (CAPTEUR_SOL) Serial.printf(" | sol %d%% (brut %d)", s.soil, analogRead(PIN_SOIL));
     Serial.printf(" | pompe arrosage %s", st.waterPump ? "ON" : "off");
+    if (!st.waterPump) {
+      long pause = (long)(waterPauseUntil - millis());
+      if (!st.autoWater)          Serial.print(" (mode MANUEL : pas d'arrosage auto)");
+      else if (st.fire)           Serial.print(" (bloquée : incendie)");
+      else if (pause > 0)         Serial.printf(" (pause auto encore %ld s)", pause / 1000);
+      else if (CAPTEUR_SOL && s.soil < cfg.soilDry) Serial.printf(" (sol sec < %d %% : démarre sous 10 s)", cfg.soilDry);
+      else if (CAPTEUR_SOL)       Serial.printf(" (auto : attend sol < %d %%)", cfg.soilDry);
+    }
   }
   if (MOD_POUBELLE && !BIN_US_APPROCHE) Serial.printf(" | poubelle %d%%", s.bin);
   if (MOD_POUBELLE && BIN_US_APPROCHE) {
