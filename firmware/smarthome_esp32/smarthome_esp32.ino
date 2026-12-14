@@ -365,8 +365,14 @@ int readLightPct() {
 }
 
 int readSoilPct() {
-  int raw = analogRead(PIN_SOIL);
-  return constrain(map(raw, SOIL_RAW_DRY, SOIL_RAW_WET, 0, 100), 0, 100);
+  // moyenne de 16 lectures + lissage : évite qu'une valeur qui saute autour du
+  // seuil remette sans arrêt à zéro le délai de confirmation « sol sec »
+  long sum = 0;
+  for (int i = 0; i < 16; i++) sum += analogRead(PIN_SOIL);
+  static float filt = -1;
+  float raw = sum / 16.0f;
+  filt = (filt < 0) ? raw : filt * 0.7f + raw * 0.3f;
+  return constrain(map((long)filt, SOIL_RAW_DRY, SOIL_RAW_WET, 0, 100), 0, 100);
 }
 
 float readDistanceCm() {
@@ -563,7 +569,7 @@ void taskWater() {
     if (CAPTEUR_SOL) {
       waterPauseUntil = now + WATER_PAUSE_MS;
       publishEvent("water_skip", "info",
-                   "Sol toujours sec après 2 min (" + String(s.soil) + " %) : pause de 10 min, vérifiez le capteur et l'eau");
+                   "Sol toujours sec après 2 min (" + String(s.soil) + " %) : pause de 2 min, vérifiez le capteur et l'eau");
     }
   }
   // objectif atteint (arrosage automatique seulement : un arrosage manuel va
@@ -1024,7 +1030,7 @@ void printTableau() {
       if (!st.autoWater)          Serial.print(" (mode MANUEL : pas d'arrosage auto)");
       else if (st.fire)           Serial.print(" (bloquée : incendie)");
       else if (pause > 0)         Serial.printf(" (pause auto encore %ld s)", pause / 1000);
-      else if (CAPTEUR_SOL && s.soil < cfg.soilDry) Serial.printf(" (sol sec < %d %% : démarre sous 10 s)", cfg.soilDry);
+      else if (CAPTEUR_SOL && s.soil < cfg.soilDry) Serial.printf(" (sol sec < %d %% : démarre sous 5 s)", cfg.soilDry);
       else if (CAPTEUR_SOL)       Serial.printf(" (auto : attend sol < %d %%)", cfg.soilDry);
     }
   }

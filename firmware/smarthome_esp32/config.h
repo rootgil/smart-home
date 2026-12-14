@@ -128,7 +128,7 @@
 #define BIN_LID_OPEN_DEG       110
 #define BIN_LID_STEP_MS        3        // ms par degré à l'ouverture (0 = instantané)
 #define BIN_LID_STEP_CLOSE_MS  8        // ms par degré à la fermeture (plus douce)
-#define BIN_LID_AUTO_CLOSE_MS  10000UL  // se referme seul après 10 s
+#define BIN_LID_AUTO_CLOSE_MS  5000UL   // se referme seul après 5 s
 #define BIN_BEEP_COUNT         3        // bips du buzzer à l'ouverture (0 = silencieux)
 #define BIN_BEEP_MS            120      // durée d'un bip (et du silence entre deux)
 
@@ -169,7 +169,7 @@
 #define FIRE_PUMP_MAX_MS   30000UL  // un cycle d'extinction dure 30 s au plus
 #define FIRE_PUMP_REST_MS  5000UL   // pause entre deux cycles
 #define WATER_MAX_MS       120000UL // arrosage : 2 minutes au maximum
-#define WATER_DRY_CONFIRM_MS 10000UL // sol vu sec pendant 10 s avant de lancer la pompe
-#define WATER_PAUSE_MS     600000UL // 10 min sans relance auto : après 2 min max, ou après un arrêt manuel
+#define WATER_DRY_CONFIRM_MS 5000UL  // sol vu sec pendant 5 s avant de lancer la pompe
+#define WATER_PAUSE_MS     120000UL // 2 min sans relance auto : après 2 min max, ou après un arrêt manuel
 #define WARMUP_MS          60000UL  // chauffe du MQ-2 et stabilisation du PIR
 #define MAX_BADGES         10
