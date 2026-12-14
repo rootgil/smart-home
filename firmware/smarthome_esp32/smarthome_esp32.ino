@@ -977,7 +977,7 @@ void printTableau() {
   if (MOD_INTRUSION) Serial.printf(" | PIR %s %s", s.motion ? "mouvement" : "calme", st.alarmArmed ? "(armé)" : "");
   if (MOD_PORTAIL)   Serial.printf(" | portail %s", st.gateOpen ? "ouvert" : "fermé");
   if (MOD_ARROSAGE) {
-    if (CAPTEUR_SOL) Serial.printf(" | sol %d%%", s.soil);
+    if (CAPTEUR_SOL) Serial.printf(" | sol %d%% (brut %d)", s.soil, analogRead(PIN_SOIL));
     Serial.printf(" | pompe arrosage %s", st.waterPump ? "ON" : "off");
   }
   if (MOD_POUBELLE && !BIN_US_APPROCHE) Serial.printf(" | poubelle %d%%", s.bin);

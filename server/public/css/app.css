@@ -223,7 +223,7 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .card-note { margin: 10px 0 0; font-size: 12px; color: var(--mute); display: flex; align-items: center; gap: 8px; }
 
 /* ---------- Indicateurs ---------- */
-.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .kpi { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 14px 12px; overflow: hidden; transition: border-color .25s; }
 .kpi .label { display: flex; align-items: center; gap: 7px; }
 .kpi .label svg.i { width: 14px; height: 14px; }

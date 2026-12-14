@@ -16,8 +16,6 @@ export const METRICS = {
          threshold: { setting: 'gasLimit', label: 'Seuil d\'alarme', color: '--bad' } },
   soil: { label: 'Sol', series: [{ key: 'soil', label: 'Humidité du sol', unit: '%', axis: 'y', color: '--accent', decimals: 0 }],
           threshold: { setting: 'soilDry', label: 'Sol sec', color: '--warn' }, range: [0, 100] },
-  bin: { label: 'Poubelle', series: [{ key: 'bin', label: 'Remplissage', unit: '%', axis: 'y', color: '--accent', decimals: 0 }],
-         threshold: { setting: 'binFull', label: 'Pleine', color: '--bad' }, range: [0, 100] },
 };
 
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();

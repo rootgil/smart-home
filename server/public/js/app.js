@@ -312,11 +312,6 @@ function renderTelemetry() {
     set('light');
   }
   set('gas').classList.toggle('alert', (t.gas ?? 0) > (settings.gasLimit ?? 1800));
-  const bin = set('bin');
-  const full = (t.bin ?? 0) >= (settings.binFull ?? 80);
-  bin.classList.toggle('alert', full);
-  $('.meter i', bin).style.width = `${Math.max(0, Math.min(100, t.bin ?? 0))}%`;
-  $('[data-sub]', bin).textContent = full ? 'À VIDER' : `Pleine à ${settings.binFull ?? 80} %`;
   $('[data-kpi="soil"]').classList.toggle('alert', typeof t.soil === 'number' && t.soil < (settings.soilDry ?? 40));
   $('[data-fan-info]').textContent = `En auto : marche à ${settings.tempOn} °C, arrêt à ${settings.tempOff} °C.`;
   $('[data-light-now]').textContent = typeof t.light === 'number'
