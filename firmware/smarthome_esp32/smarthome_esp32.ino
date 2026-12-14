@@ -190,8 +190,12 @@ unsigned long redUntilMs = 0;      // LED rouge brève (badge refusé)
 // ---------------------------------------------------------------------
 // Outils
 // ---------------------------------------------------------------------
+#ifndef WATER_RELAY_ACTIVE_LOW
+#define WATER_RELAY_ACTIVE_LOW RELAY_ACTIVE_LOW
+#endif
 void relayWrite(int pin, bool on) {
-  digitalWrite(pin, (on ^ RELAY_ACTIVE_LOW) ? HIGH : LOW);
+  bool activeLow = (pin == PIN_RELAY_WATER) ? WATER_RELAY_ACTIVE_LOW : RELAY_ACTIVE_LOW;
+  digitalWrite(pin, (on ^ activeLow) ? HIGH : LOW);
 }
 
 void markDirty() { stateDirty = true; }

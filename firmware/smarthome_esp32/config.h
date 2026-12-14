@@ -108,6 +108,9 @@
 // Les modules relais SRD-05VDC se commandent en général au niveau bas.
 // Mettre false si le relais colle quand la sortie est à HIGH.
 #define RELAY_ACTIVE_LOW true
+// Relais de la pompe d'arrosage (G23) : il fonctionne à l'envers des autres
+// sur la maquette, d'où son propre réglage. Remettre true s'il s'inverse encore.
+#define WATER_RELAY_ACTIVE_LOW false
 
 // Le module flamme met DO à LOW quand il voit une flamme.
 #define FLAME_ACTIVE_LOW true
