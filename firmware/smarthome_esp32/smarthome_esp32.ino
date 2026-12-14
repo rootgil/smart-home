@@ -462,9 +462,26 @@ void taskSecurity() {
   }
 
   // --- Intrusion (module M6) ---
-  if (MOD_INTRUSION) s.motion = digitalRead(PIN_PIR);
+  if (MOD_INTRUSION) {
+    s.motion = digitalRead(PIN_PIR);
+    // journal du détecteur : une ligne à chaque changement d'état
+    static bool lastMotion = false;
+    static unsigned long motionSince = 0;
+    if (s.motion != lastMotion) {
+      const char* etat = !warm ? "stabilisation en cours, ignoré"
+                       : st.alarmArmed ? "maison ARMÉE" : "maison désarmée, pas d'alarme";
+      if (s.motion) {
+        Serial.printf("[PIR] mouvement détecté sur G%d (%s)\n", PIN_PIR, etat);
+      } else {
+        Serial.printf("[PIR] plus de mouvement (signal resté actif %lu s)\n", (now - motionSince) / 1000);
+      }
+      motionSince = now;
+      lastMotion = s.motion;
+    }
+  }
   if (MOD_INTRUSION && warm && st.alarmArmed && s.motion && !st.intrusion) {
     st.intrusion = true;
+    Serial.println("[PIR] ALARME INTRUSION : sirène + toutes les lampes (Acquitter ou scénario Maison pour arrêter)");
     st.lampSalon = st.lampCuisine = st.lampChambre = st.lampExt = true;
     publishEvent("intrusion", "high", "Mouvement détecté maison armée");
     markDirty();
@@ -1020,7 +1037,8 @@ void printTableau() {
   }
   if (MOD_GAZ)       Serial.printf(" | gaz %d/%d%s", s.gas, cfg.gasLimit, st.gasAlarm ? " ALARME" : "");
   if (MOD_INCENDIE)  Serial.printf(" | flamme %s%s", s.flame ? "OUI" : "non", st.fire ? " INCENDIE" : "");
-  if (MOD_INTRUSION) Serial.printf(" | PIR %s %s", s.motion ? "mouvement" : "calme", st.alarmArmed ? "(armé)" : "");
+  if (MOD_INTRUSION) Serial.printf(" | PIR %s, %s%s", s.motion ? "mouvement" : "calme",
+                                   st.alarmArmed ? "armé" : "désarmé", st.intrusion ? " ALARME" : "");
   if (MOD_PORTAIL)   Serial.printf(" | portail %s", st.gateOpen ? "ouvert" : "fermé");
   if (MOD_ARROSAGE) {
     if (CAPTEUR_SOL) Serial.printf(" | sol %d%% (brut %d)", s.soil, analogRead(PIN_SOIL));
