@@ -407,7 +407,7 @@ $$('[data-mode]').forEach(seg => $$('button', seg).forEach(b => b.addEventListen
 $$('[data-gate]').forEach(b => b.addEventListener('click', () =>
   send({ action: 'gate', value: b.dataset.gate }, b.dataset.gate === 'open' ? 'Ouverture du portail' : 'Fermeture du portail')));
 $('[data-water-now]').addEventListener('click', () => send({ action: 'water' }, 'Arrosage lancé'));
-// Page Pilotage (bêta) : interrupteur des 4 lampes, couvercle de la poubelle
+// Page Test rapide : interrupteur des 4 lampes, couvercle de la poubelle
 $('[data-lamps-all]').addEventListener('click', async e => {
   const b = e.currentTarget;
   const value = b.getAttribute('aria-checked') !== 'true';

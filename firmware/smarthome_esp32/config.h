@@ -61,7 +61,7 @@
 #define MOD_CLIMAT     1   // M3 : DHT11 + relais ventilateur
 #define MOD_GAZ        1   // M4 : MQ-2 (buzzer et LED rouge toujours actifs)
 #define MOD_INCENDIE   1   // M5 : capteur de flamme + relais pompe d'extinction
-#define MOD_INTRUSION  0   // M6 : PIR + scénarios Absent / Nuit
+#define MOD_INTRUSION  1   // M6 : PIR + scénarios Absent / Nuit
 #define MOD_PORTAIL    0   // M7 : RFID RC522 + servo + LED verte
 #define MOD_ARROSAGE   1   // M8 : capteur de sol + relais pompe d'arrosage
 #define CAPTEUR_SOL    1   // 1 = capteur d'humidité du sol branché sur G36 ; 0 = pompe seule (arrêt à 2 min max)
