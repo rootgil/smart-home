@@ -17,7 +17,13 @@ Servo   servo;
 int  current = 0;                 // test en continu en cours
 unsigned long tLast = 0;
 
-void relayWrite(int pin, bool on) { digitalWrite(pin, (on ^ RELAY_ACTIVE_LOW) ? HIGH : LOW); }
+#ifndef WATER_RELAY_ACTIVE_LOW
+#define WATER_RELAY_ACTIVE_LOW RELAY_ACTIVE_LOW
+#endif
+void relayWrite(int pin, bool on) {
+  bool activeLow = (pin == PIN_RELAY_WATER) ? WATER_RELAY_ACTIVE_LOW : RELAY_ACTIVE_LOW;
+  digitalWrite(pin, (on ^ activeLow) ? HIGH : LOW);
+}
 
 void menu() {
   Serial.println();
