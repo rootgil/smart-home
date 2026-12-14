@@ -59,8 +59,8 @@
 // Ordre conseillé (fichier de suivi Excel) : M2 → M9.
 #define MOD_ECLAIRAGE  1   // M2 : LDR + LED salon, cuisine, chambre, cour
 #define MOD_CLIMAT     1   // M3 : DHT11 + relais ventilateur
-#define MOD_GAZ        1   // M4 : MQ-2 (buzzer et LED rouge toujours actifs)
-#define MOD_INCENDIE   1   // M5 : capteur de flamme + relais pompe d'extinction
+#define MOD_GAZ        0   // M4 : MQ-2 (buzzer et LED rouge toujours actifs)
+#define MOD_INCENDIE   0   // M5 : capteur de flamme + relais pompe d'extinction
 #define MOD_INTRUSION  0   // M6 : PIR + scénarios Absent / Nuit
 #define MOD_PORTAIL    0   // M7 : RFID RC522 + servo + LED verte
 #define MOD_ARROSAGE   1   // M8 : capteur de sol + relais pompe d'arrosage
