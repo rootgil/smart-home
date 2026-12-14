@@ -20,7 +20,7 @@
 
 // ---------- Brochage : ESP32 DevKit 38 broches (dossier d'architecture, fig. 1) ----------
 // Entrées analogiques (ADC1 uniquement : ADC2 ne marche pas avec le Wi-Fi)
-#define PIN_LDR        34
+#define PIN_LDR        32   // câblage réel de la maquette (G32)
 // Capteur de lumière :
 //   1 = module à 3 broches VCC / GND / DO (LM393, vis bleue) : sortie tout ou rien
 //   0 = LDR seule + résistance 10k : lecture analogique en %
@@ -48,7 +48,7 @@
 #define PIN_BUZZER       26
 #define PIN_SERVO        13
 #define PIN_RELAY_FAN    33
-#define PIN_RELAY_WATER  32
+#define PIN_RELAY_WATER  23   // G32 pris par la photorésistance
 #define PIN_RELAY_FIRE   25
 
 // Les modules relais SRD-05VDC se commandent en général au niveau bas.

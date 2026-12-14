@@ -39,6 +39,9 @@
 #if MOD_PORTAIL && MOD_POUBELLE && (PIN_US_TRIG == PIN_RFID_SS || PIN_US_ECHO == 18)
 #error "Ultrason sur G5/G18 = broches du lecteur RFID : déplacez l'ultrason ou mettez MOD_PORTAIL à 0 (config.h)"
 #endif
+#if MOD_PORTAIL && MOD_ARROSAGE && PIN_RELAY_WATER == 23
+#error "Relais d'arrosage sur G23 = MOSI du lecteur RFID : déplacez le relais ou mettez MOD_PORTAIL à 0 (config.h)"
+#endif
 #ifndef BIN_US_APPROCHE
 #define BIN_US_APPROCHE 0
 #define BIN_SEUIL_OUVERTURE_CM 20
