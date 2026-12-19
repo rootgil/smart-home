@@ -1,7 +1,8 @@
-// Chargé tout en haut de /voix (avant l'affichage) : thème enregistré et mode « widget »
-// (page ouverte dans le panneau flottant de l'application : sans menus, avec un bouton Fermer).
+// Chargé tout en haut de /voix (avant l'affichage). Cette page vit dans l'application (cadre de
+// assistant-widget.js) : ouverte seule, elle renvoie vers l'onglet Kora. Elle suit le thème choisi.
 (() => {
-  const root = document.documentElement;
-  try { const t = localStorage.getItem('sh-theme'); if (t) root.dataset.theme = t; } catch { /* navigation privée */ }
-  if (new URLSearchParams(location.search).has('widget') && window.parent !== window) root.classList.add('widget');
+  if (window.parent === window) { location.replace('/app#kora'); return; }
+  const suivre = t => { if (t) document.documentElement.dataset.theme = t; };
+  try { suivre(localStorage.getItem('sh-theme')); } catch { /* navigation privée */ }
+  addEventListener('storage', e => { if (e.key === 'sh-theme') suivre(e.newValue); });
 })();

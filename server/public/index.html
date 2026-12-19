@@ -58,7 +58,7 @@
         <button class="nav-item" data-tab="alerts"><i data-icon="bell"></i><span>Alarmes</span><b class="count hidden" data-alert-count>0</b></button>
         <button class="nav-item" data-tab="history"><i data-icon="chart"></i><span>Historique</span></button>
         <button class="nav-item" data-tab="settings"><i data-icon="cog"></i><span>Réglages</span></button>
-        <a class="nav-item" href="/voix"><i data-icon="mic"></i><span>Kora</span></a>
+        <button class="nav-item" data-tab="kora"><i data-icon="mic"></i><span>Kora</span></button>
       </nav>
       <div class="side-foot">
         <div class="who"><div class="avatar" data-avatar>?</div>
@@ -315,9 +315,9 @@
       <button class="tab" data-tab="settings"><i data-icon="cog"></i>Réglages</button>
     </nav>
 
-    <!-- Assistant vocal : bouton flottant + panneau (la page /voix en mode widget, chargée à la première ouverture) -->
+    <!-- Kora : un seul cadre (/voix), en petit avec ce bouton ou en grand dans l'onglet Kora ; voir assistant-widget.js -->
     <button class="assist-fab" id="assistFab" type="button" aria-label="Parler à Kora" aria-expanded="false" aria-controls="assistPanel">
-      <i data-icon="mic" class="lg"></i>
+      <i data-icon="mic" class="lg"></i><span class="note" title="Musique en cours"><i data-icon="music" class="sm"></i></span>
     </button>
     <div class="assist-panel" id="assistPanel" role="dialog" aria-label="Kora, assistante vocale" hidden></div>
   </div>
@@ -325,6 +325,5 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
   <script type="module" src="/js/app.js"></script>
-  <script type="module" src="/js/assistant-widget.js"></script>
 </body>
 </html>

@@ -35,7 +35,7 @@ function avertir(html) { warn.hidden = false; warn.innerHTML = html; }
 // --- liaison temps réel : cet assistant reçoit les sons à jouer ---
 const socket = io({ withCredentials: true });
 socket.on('connect', () => socket.emit('voix'));
-socket.on('connect_error', () => avertir('Connectez-vous d\'abord dans <a href="/app">l\'application</a>, puis revenez sur cette page.'));
+socket.on('connect_error', () => avertir('Connectez-vous d\'abord dans <a href="/app" target="_top">l\'application</a>, puis revenez sur cette page.'));
 
 // --- voix de la réponse ---
 let enTrainDeParler = false, sonEnAttente = null;
@@ -67,7 +67,7 @@ async function envoyer(txt, ecouteMs) {
     const r = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: txt }) });
     if (r.status === 401 || r.status === 403) {
-      avertir('Connectez-vous d\'abord dans <a href="/app">l\'application</a>, puis revenez sur cette page.');
+      avertir('Connectez-vous d\'abord dans <a href="/app" target="_top">l\'application</a>, puis revenez sur cette page.');
       return;
     }
     const d = await r.json();

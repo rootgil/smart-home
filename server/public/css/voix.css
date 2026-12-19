@@ -1,11 +1,14 @@
-/* Assistant vocal (/voix) : complète app.css (charte « Circuit »), même coque que l'application.
-   PC : barre latérale + grille ; téléphone : écran plein façon application (conversation, gros micro, onglets en bas). */
+/* Kora (/voix) : complète app.css (charte « Circuit »). Page affichée dans un cadre de l'application :
+   en petit (panneau du bouton micro, téléphone) ou en grand (onglet Kora sur PC, classe « grand »). */
 [hidden] { display: none !important; }
-.shell { overflow-x: clip; }   /* jamais de défilement horizontal (la barre latérale reste entière) */
+.shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow-x: clip; }
 
-/* PC : toute la largeur et toute la hauteur de l'écran.
+/* En grand : toute la largeur et toute la hauteur.
    Colonne gauche = micro + réglages ; colonne droite = conversation sur toute la hauteur. */
-.main.voix { max-width: none; height: 100dvh; min-height: 560px; padding-bottom: 28px; }
+.main.voix { flex: 1; min-height: 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+.grand .main.voix { padding: 28px clamp(16px, 3vw, 36px); }
+.voix .page-head { display: none; }
+.grand .voix .page-head { display: flex; }
 .voix-grid {
   display: grid; gap: 14px; flex: 1; min-height: 0;
   grid-template-columns: clamp(320px, 28vw, 460px) minmax(0, 1fr);
@@ -77,15 +80,11 @@
 .chat .guide li { max-width: none; padding: 2px 0; font-size: 13px; color: var(--mute); animation: none; }
 .chat li small { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11px; color: var(--mute); }
 
-/* ---------- Téléphone : plein écran façon application ---------- */
+/* ---------- En petit : une colonne (conversation, gros micro) ---------- */
 @media (max-width: 900px) {
-  /* colonne plein écran : en-tête, contenu, onglets (aucune hauteur codée en dur) */
   .page-voix { overflow: hidden; overscroll-behavior: none; }
-  .page-voix .shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
-  .page-voix .topbar { flex: none; }
-  .page-voix .tabbar { position: static; flex: none; }
-  .main.voix { flex: 1; height: auto; min-height: 0; padding: 10px 12px 12px; gap: 10px; overflow: hidden; }
-  .voix .page-head, .voix .aide { display: none; }
+  .main.voix { gap: 10px; overflow: hidden; }
+  .voix .aide { display: none; }
   .voix-grid { display: flex; flex-direction: column; align-items: stretch; gap: 10px; flex: 1; min-height: 0; }
   .reglages { order: 0; align-self: stretch; padding: 10px 14px; flex: none; max-height: 55%; overflow: auto; }
   .reglages[open] { order: 0; }
@@ -106,22 +105,17 @@
   .mic.on::after { animation: none; opacity: 1; transform: none; }
 }
 
-/* ---------- Mode widget : /voix ouverte dans le panneau flottant de l'application ---------- */
-.widget-head { display: none; }
-.widget .sidebar, .widget .topbar, .widget .tabbar, .widget .voix .page-head { display: none !important; }
-.widget .shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
-.widget .widget-head {
+/* ---------- En-tête du panneau (nom et bouton Fermer) ---------- */
+.widget-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none;
   padding: calc(8px + env(safe-area-inset-top)) 10px 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
 }
-.widget .widget-head .brand { padding: 0; font-size: 13px; letter-spacing: .06em; font-weight: 600; }
-.widget .widget-head .logo { width: 22px; height: 22px; }
-.widget .main.voix { flex: 1; height: auto; min-height: 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
-
-/* Nom de l'assistante (Kora) */
-.kora-sub { margin: 4px 0 0; }
-.widget .widget-head .brand span:first-of-type { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.grand .widget-head { display: none; }
+.widget-head .brand { padding: 0; font-size: 13px; letter-spacing: .06em; font-weight: 600; }
+.widget-head .logo { width: 22px; height: 22px; }
+.widget-head .brand span:first-of-type { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .widget-sub { color: var(--mute); font-size: 12px; font-weight: 500; letter-spacing: 0; }
+.kora-sub { margin: 4px 0 0; }
 
 /* ---------- Musique : liste des chansons et lecteur ---------- */
 .musique { flex: 1; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; }
@@ -157,4 +151,8 @@
 .lecteur input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
 .lecteur input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--accent); }
 @media (pointer: coarse) { .vol { display: none; } }   /* téléphone : boutons de volume de l'appareil */
-@media (max-width: 900px) { .lecteur { padding: 10px; } .piste > .ico { display: none; } }
+@media (max-width: 900px) {
+  .lecteur { padding: 10px; }
+  .piste > .ico { display: none; }
+  .reglages:has(~ .voix-chat #musique:not([hidden])) { display: none; }   /* place pour la liste */
+}

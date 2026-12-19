@@ -53,8 +53,10 @@ async function charger() {
 }
 
 // --- lecteur ---
-let iconePlay = '';
+let iconePlay = '', annonce = null;
 function afficher(e) {
+  const son = !!e.genre && !e.pause;     // l'application le montre sur le bouton micro
+  if (son !== annonce) { annonce = son; window.parent.postMessage({ type: 'voix:son', joue: son }, location.origin); }
   lecteur.hidden = !e.genre;
   const musique = e.genre === 'musique', joue = musique && !e.pause;
   for (const b of chansons.querySelectorAll('.chanson')) {

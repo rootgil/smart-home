@@ -248,9 +248,12 @@ app.use((req, res, next) => {
   landingStatic(req, res, next);
 });
 app.get(['/app', '/app/'], (req, res) => res.sendFile(path.join(here, 'public', 'index.html')));
-// /voix peut s'afficher dans le panneau flottant de l'application (même origine seulement) :
+// Kora vit dans l'application (une seule instance, donc un seul lecteur de musique) : /voix ouverte
+// directement mène à son onglet, et /voix?widget est le cadre affiché par l'application.
+// Ce cadre est permis pour la même origine seulement :
 // frame-ancestors passe de 'none' à 'self' pour cette page, aucun autre site ne peut l'encadrer.
 app.get(['/voix', '/voix/'], (req, res) => {
+  if (!('widget' in req.query)) return res.redirect('/app#kora');
   const csp = res.getHeader('Content-Security-Policy');
   if (csp) res.setHeader('Content-Security-Policy', String(csp).replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');

@@ -8,6 +8,7 @@
 import { injectIcons, hydrateIcons, icon } from './icons.js';
 import { $, $$, esc, toast, confirmDialog, promptPassword, criticalDialog, animateNumber, beep } from './ui.js';
 import { METRICS, renderChart, stats } from './charts.js';
+import { surOnglet, retirerKora, quandFermee } from './assistant-widget.js';
 
 let me = null;
 let socket = null;
@@ -63,6 +64,7 @@ function showLogin(message = '') {
   socket?.disconnect();
   socket = null;
   me = null;
+  retirerKora();
   $('#app').classList.add('hidden');
   $('#login').classList.remove('hidden');
   setLoginMsg(message, message ? 'info' : 'error');
@@ -169,7 +171,7 @@ async function startApp() {
   loadAlerts();
   connectSocket();
   const fromHash = location.hash.slice(1);
-  openTab(['dash', 'lamps', 'alerts', 'history', 'settings'].includes(fromHash) ? fromHash : 'dash');
+  openTab(['dash', 'lamps', 'alerts', 'history', 'settings', 'kora'].includes(fromHash) ? fromHash : 'dash');
 }
 
 function connectSocket() {
@@ -227,11 +229,13 @@ function openTab(name) {
   $$('.view').forEach(v => v.classList.toggle('hidden', v.id !== `view-${name}`));
   history.replaceState(null, '', `#${name}`);
   window.scrollTo({ top: 0 });
+  surOnglet(name);
   if (name === 'history') loadHistory();
   if (name === 'settings') loadSettingsTab();
   if (name === 'alerts') renderAlerts();
 }
 $$('[data-tab]').forEach(b => b.addEventListener('click', () => openTab(b.dataset.tab)));
+quandFermee(() => openTab('dash'));
 $$('[data-goto]').forEach(b => b.addEventListener('click', () => openTab(b.dataset.goto)));
 
 // ---------------------------------------------------------------------

@@ -327,7 +327,7 @@ test('voix + OpenAI : phrase non comprise -> outil choisi par le modèle, valid�
   assert.equal(cmds.length, 0);
 
   // la clé n'apparaît ni dans les pages ni dans l'état envoyé au navigateur
-  for (const url of ['/voix', '/js/voix.js', '/app']) assert.doesNotMatch(await (await fetch(base + url)).text(), /sk-test/);
+  for (const url of ['/voix?widget', '/js/voix.js', '/app']) assert.doesNotMatch(await (await fetch(base + url)).text(), /sk-test/);
   assert.doesNotMatch(JSON.stringify(await fetch(`${base}/api/state`, { headers: { Cookie: cookie } }).then(x => x.json())), /sk-test/);
   dev.end(true);
 });
@@ -530,7 +530,10 @@ test('rapidité : réponse du serveur mesurée, en-tête Server-Timing', async (
 });
 
 test('page /voix servie, sans script en ligne (CSP)', async () => {
-  const res = await fetch(`${base}/voix`);
+  const directe = await fetch(`${base}/voix`, { redirect: 'manual' });   // une seule Kora : celle de l'application
+  assert.equal(directe.status, 302);
+  assert.equal(directe.headers.get('location'), '/app#kora');
+  const res = await fetch(`${base}/voix?widget`);
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.match(html, /<script src="\/js\/voix\.js"><\/script>/);

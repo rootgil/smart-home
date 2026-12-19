@@ -21,7 +21,7 @@
     {
       "name": "Assistant vocal",
       "short_name": "Voix",
-      "url": "/voix",
+      "url": "/app#kora",
       "icons": [
         {
           "src": "/icon.svg",
