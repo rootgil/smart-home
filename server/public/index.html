@@ -308,12 +308,18 @@
       <button class="tab" data-tab="alerts"><i data-icon="bell"></i>Alarmes<b class="count hidden" data-alert-count>0</b></button>
       <button class="tab" data-tab="history"><i data-icon="chart"></i>Données</button>
       <button class="tab" data-tab="settings"><i data-icon="cog"></i>Réglages</button>
-      <a class="tab" href="/voix"><i data-icon="mic"></i>Voix</a>
     </nav>
+
+    <!-- Assistant vocal : bouton flottant + panneau (la page /voix en mode widget, chargée à la première ouverture) -->
+    <button class="assist-fab" id="assistFab" type="button" aria-label="Ouvrir l'assistant vocal" aria-expanded="false" aria-controls="assistPanel">
+      <i data-icon="mic" class="lg"></i>
+    </button>
+    <div class="assist-panel" id="assistPanel" role="dialog" aria-label="Assistant vocal" hidden></div>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/vendor/chart.umd.min.js"></script>
   <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/assistant-widget.js"></script>
 </body>
 </html>

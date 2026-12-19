@@ -5,11 +5,13 @@
 const $ = id => document.getElementById(id);
 const log = $('log'), mic = $('mic'), continu = $('continu'), rapide = $('rapide'), warn = $('warn');
 const choixPiece = $('piece'), lecture = $('lecture'), stop = $('stop');
+const micLbl = $('micLbl'), vide = $('vide'), silence = $('silence');
 
 function ajoute(cls, txt, detail) {
   const li = document.createElement('li'); li.className = cls; li.textContent = txt;
   if (detail) { const s = document.createElement('small'); s.textContent = detail; li.append(s); }
   log.prepend(li);
+  if (vide) vide.hidden = true;
 }
 function avertir(html) { warn.hidden = false; warn.innerHTML = html; }
 
@@ -40,7 +42,10 @@ socket.on('son', m => {
     else Sons.jouer(m);
   }
 });
-Sons.onChange(nom => { lecture.hidden = stop.hidden = !nom; lecture.textContent = nom ? `♪ ${nom}` : ''; });
+Sons.onChange(nom => {
+  lecture.hidden = stop.hidden = !nom; lecture.textContent = nom ? `♪ ${nom}` : '';
+  if (silence) silence.hidden = !!nom;
+});
 stop.addEventListener('click', () => Sons.arreter());
 
 // --- envoi d'une phrase, avec mesure du temps ---
@@ -120,7 +125,7 @@ if (!window.isSecureContext) {
   rec.onend = () => {
     clearTimeout(minuterie);
     if (actif && continu.checked) { try { rec.start(); } catch { /* déjà relancé */ } }
-    else { actif = false; mic.classList.remove('on'); mic.textContent = 'Parler'; }
+    else { actif = false; mic.classList.remove('on'); micLbl.textContent = 'Parler'; }
   };
   rec.onerror = e => { if (e.error === 'not-allowed') { actif = false; ajoute('maison', 'Autorisez le micro dans le navigateur.'); } };
   mic.addEventListener('click', () => {
@@ -128,6 +133,6 @@ if (!window.isSecureContext) {
     if (actif) { actif = false; rec.stop(); return; }
     actif = true; envoyes = new Set(); dernierTexte = '';
     rec.continuous = continu.checked; rec.interimResults = rapide.checked;
-    mic.classList.add('on'); mic.textContent = 'J\'écoute…'; rec.start();
+    mic.classList.add('on'); micLbl.textContent = 'J\'écoute…'; rec.start();
   });
 }

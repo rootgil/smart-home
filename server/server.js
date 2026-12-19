@@ -247,7 +247,14 @@ app.use((req, res, next) => {
   landingStatic(req, res, next);
 });
 app.get(['/app', '/app/'], (req, res) => res.sendFile(path.join(here, 'public', 'index.html')));
-app.get(['/voix', '/voix/'], (req, res) => res.sendFile(path.join(here, 'public', 'voix.html')));
+// /voix peut s'afficher dans le panneau flottant de l'application (même origine seulement) :
+// frame-ancestors passe de 'none' à 'self' pour cette page, aucun autre site ne peut l'encadrer.
+app.get(['/voix', '/voix/'], (req, res) => {
+  const csp = res.getHeader('Content-Security-Policy');
+  if (csp) res.setHeader('Content-Security-Policy', String(csp).replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.sendFile(path.join(here, 'public', 'voix.html'));
+});
 app.get('/', (req, res) => res.redirect('/app'));   // sans dossier landing : directement l'application
 app.use(express.static(path.join(here, 'public'), { index: false }));
 // Bibliothèques servies en local : l'application marche sans Internet

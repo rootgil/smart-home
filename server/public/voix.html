@@ -1,36 +1,123 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Assistant vocal · SmartHome</title>
-<link rel="icon" href="/icon.svg">
-<link rel="stylesheet" href="/css/voix.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#07090d">
+  <meta name="color-scheme" content="dark light">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="SmartHome">
+  <meta name="referrer" content="same-origin">
+  <title>Assistant vocal · SmartHome</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/vendor/fonts/space-grotesk/space-grotesk-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/js/voix-mode.js"></script>
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/voix.css">
 </head>
-<body>
-<main>
-  <h1>« Maison, … »</h1>
-  <p class="sub">Appuyez sur le bouton et parlez, ou écrivez la commande. La réponse sort du haut-parleur de cet appareil (PC, téléphone ou enceinte Bluetooth appairée).</p>
-  <div class="piece">
-    <label for="piece">Cet appareil est dans :</label>
-    <select id="piece">
-      <option value="salon">le salon</option><option value="cuisine">la cuisine</option>
-      <option value="chambre">la chambre</option><option value="bureau">le bureau</option>
-      <option value="exterieur">la cour</option>
-    </select>
-    <span id="lecture" class="lecture" hidden></span>
-    <button id="stop" class="send" type="button" hidden>Arrêter le son</button>
+<body class="page-voix">
+  <div class="shell">
+
+    <aside class="sidebar" aria-label="Navigation principale">
+      <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>SMARTHOME</div>
+      <nav>
+        <a class="nav-item" href="/app#dash"><i data-icon="home"></i><span>Accueil</span></a>
+        <a class="nav-item" href="/app#lamps"><i data-icon="sliders"></i><span>Test rapide</span></a>
+        <a class="nav-item" href="/app#alerts"><i data-icon="bell"></i><span>Alarmes</span></a>
+        <a class="nav-item" href="/app#history"><i data-icon="chart"></i><span>Historique</span></a>
+        <a class="nav-item" href="/app#settings"><i data-icon="cog"></i><span>Réglages</span></a>
+        <a class="nav-item" href="/voix" aria-current="page"><i data-icon="mic"></i><span>Assistant vocal</span></a>
+      </nav>
+      <div class="side-foot">
+        <div class="who"><div class="avatar" data-avatar>?</div>
+          <div><div class="who-name" data-username>–</div><div class="who-role" data-role>–</div></div></div>
+        <div class="side-actions">
+          <button class="btn sm" data-theme-toggle title="Changer de thème"><i data-icon="contrast" class="sm"></i>Thème</button>
+          <button class="btn sm" data-logout title="Se déconnecter"><i data-icon="logout" class="sm"></i>Quitter</button>
+        </div>
+      </div>
+    </aside>
+
+    <header class="topbar">
+      <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>SMARTHOME</div>
+      <div class="rhs">
+        <button class="btn sm icon-only ghost" data-theme-toggle aria-label="Changer de thème"><i data-icon="contrast"></i></button>
+        <button class="btn sm icon-only ghost" data-logout aria-label="Se déconnecter"><i data-icon="logout"></i></button>
+      </div>
+    </header>
+
+    <header class="widget-head">
+      <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>Assistant vocal</span></div>
+      <button class="btn sm icon-only ghost" id="fermer" type="button" aria-label="Fermer l'assistant"><i data-icon="x"></i></button>
+    </header>
+
+    <main class="main voix">
+      <div class="page-head">
+        <div><div class="label">Assistant vocal</div><h1>« Maison, … »</h1></div>
+      </div>
+
+      <p class="notice" id="warn" role="alert" hidden></p>
+
+      <div class="voix-grid">
+        <details class="card reglages" id="reglages">
+          <summary class="card-head">
+            <span class="label"><i data-icon="cog"></i>Cet appareil</span>
+            <span class="resume"><span id="pieceNom" class="chip accent">Salon</span><i data-icon="sliders" class="sm plier"></i></span>
+          </summary>
+          <div class="row">
+            <div class="lhs"><i data-icon="home"></i><span class="name">Pièce</span></div>
+            <span class="input sel"><select id="piece" aria-label="Pièce de cet appareil">
+              <option value="salon">Salon</option><option value="cuisine">Cuisine</option>
+              <option value="chambre">Chambre</option><option value="bureau">Bureau</option>
+              <option value="exterieur">Cour</option>
+            </select></span>
+          </div>
+          <label class="row opt">
+            <div class="lhs"><i data-icon="activity"></i><span><span class="name">Écoute continue</span><span class="sub">commencer chaque phrase par « maison »</span></span></div>
+            <input type="checkbox" id="continu">
+          </label>
+          <label class="row opt">
+            <div class="lhs"><i data-icon="clock"></i><span><span class="name">Réponse rapide</span><span class="sub">n'attend pas la fin de la reconnaissance</span></span></div>
+            <input type="checkbox" id="rapide" checked>
+          </label>
+        </details>
+
+        <section class="card voix-chat" aria-label="Conversation">
+          <div class="card-head">
+            <span class="label"><i data-icon="list"></i>Conversation</span>
+            <span class="son"><span id="lecture" class="chip accent" hidden></span><button id="stop" class="btn sm" type="button" hidden>Arrêter</button></span>
+          </div>
+          <ol id="log" class="chat" aria-live="polite"></ol>
+          <div class="empty" id="vide"><i data-icon="mic"></i>Touchez le micro et dites par exemple<br>« allume la lumière du salon ».</div>
+        </section>
+
+        <section class="card voix-main" aria-label="Commande">
+          <p class="mute small aide">Appuyez sur le bouton et parlez, ou écrivez la commande. La réponse sort du haut-parleur de cet appareil (PC, téléphone ou enceinte Bluetooth appairée).</p>
+          <button class="mic" id="mic" type="button"><i data-icon="mic" class="lg"></i><span id="micLbl">Parler</span></button>
+          <form id="f" class="ask">
+            <span class="input"><input id="t" placeholder="Écrire une commande…" autocomplete="off" maxlength="200" enterkeyhint="send"></span>
+            <button class="btn primary icon-only" type="submit" aria-label="Envoyer"><i data-icon="play"></i></button>
+          </form>
+        </section>
+      </div>
+    </main>
+
+    <nav class="tabbar" aria-label="Navigation">
+      <a class="tab" href="/app#dash"><i data-icon="home"></i>Accueil</a>
+      <a class="tab" href="/app#lamps"><i data-icon="sliders"></i>Test rapide</a>
+      <a class="tab" href="/app#alerts"><i data-icon="bell"></i>Alarmes</a>
+      <a class="tab" href="/app#history"><i data-icon="chart"></i>Données</a>
+      <a class="tab" href="/app#settings"><i data-icon="cog"></i>Réglages</a>
+    </nav>
   </div>
-  <button class="mic" id="mic" type="button">Parler</button>
-  <label><input type="checkbox" id="continu"> Écoute continue (commencer chaque phrase par « maison »)</label>
-  <label><input type="checkbox" id="rapide" checked> Réponse rapide (n'attend pas la fin de la reconnaissance)</label>
-  <form id="f"><input id="t" placeholder="ex. allume la lumière du salon" autocomplete="off"><button class="send">Envoyer</button></form>
-  <p class="warn" id="warn" hidden></p>
-  <ol id="log"></ol>
-  <p class="foot"><a href="/app">Retour à l'application</a></p>
-</main>
-<script src="/socket.io/socket.io.js"></script>
-<script src="/js/sons.js"></script>
-<script src="/js/voix.js"></script>
+
+  <script type="module" src="/js/voix-page.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/sons.js"></script>
+  <script src="/js/voix.js"></script>
 </body>
 </html>

@@ -1,28 +1,119 @@
-/* Assistant vocal : page autonome (/voix), mêmes teintes que l'application */
-:root{--bg:#eef1f4;--panel:#fff;--ink:#0f2a44;--mute:#5b6b80;--line:#dce3eb;--teal:#0e9f8a}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1520;--panel:#162233;--ink:#e6edf5;--mute:#9aabbf;--line:#26364a}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;padding:16px}
-main{width:min(560px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px}
-h1{margin:0 0 4px;font-size:24px}
-p.sub{margin:0 0 20px;color:var(--mute);font-size:14px}
-.mic{width:120px;height:120px;border-radius:50%;border:0;background:var(--teal);color:#fff;font-size:15px;font-weight:700;cursor:pointer;display:block;margin:8px auto 16px}
-.mic:disabled{opacity:.5;cursor:not-allowed}
-.mic.on{animation:pulse 1s infinite}
-@keyframes pulse{50%{box-shadow:0 0 0 14px rgba(14,159,138,.25)}}
-form{display:flex;gap:8px}
-input#t{flex:1;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
-button.send{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
-label{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);margin:12px 0}
-ol{list-style:none;padding:0;margin:16px 0 0;display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto}
-li{padding:8px 12px;border-radius:10px;font-size:15px}
-li.moi{background:var(--bg);align-self:flex-end}
-li.maison{border:1px solid var(--line)}
-.warn{color:#c0392b;font-size:14px}
-.warn a,.foot a{color:var(--teal)}
-.foot{margin:16px 0 0;font-size:14px;text-align:center}
-.piece{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 8px;font-size:14px;color:var(--mute)}
-.piece label{margin:0}
-.piece select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
-.lecture{color:var(--teal);font-weight:600}
-li small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+/* Assistant vocal (/voix) : complète app.css (charte « Circuit »), même coque que l'application.
+   PC : barre latérale + grille ; téléphone : écran plein façon application (conversation, gros micro, onglets en bas). */
+[hidden] { display: none !important; }
+.shell { overflow-x: clip; }   /* jamais de défilement horizontal (la barre latérale reste entière) */
+
+/* PC : toute la largeur et toute la hauteur de l'écran.
+   Colonne gauche = micro + réglages ; colonne droite = conversation sur toute la hauteur. */
+.main.voix { max-width: none; height: 100dvh; min-height: 560px; padding-bottom: 28px; }
+.voix-grid {
+  display: grid; gap: 14px; flex: 1; min-height: 0;
+  grid-template-columns: clamp(320px, 28vw, 460px) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "main chat" "reglages chat";
+}
+.voix-main { grid-area: main; display: flex; flex-direction: column; gap: 6px; }
+.reglages { grid-area: reglages; align-self: start; }
+.voix-chat { grid-area: chat; display: flex; flex-direction: column; min-height: 0; }
+.voix-chat .chat { flex: 1; min-height: 0; max-height: none; }
+.voix-chat .empty { flex: 1; justify-content: center; }
+.voix-main > p { margin: 0; }
+@media (min-width: 901px) and (max-height: 800px) {   /* écran de portable : on garde tout visible */
+  .voix .aide { display: none; }
+  .mic { width: 112px; height: 112px; margin: 10px auto 14px; }
+}
+
+/* Réglages repliables (résumé = pièce choisie) */
+.reglages summary { list-style: none; cursor: pointer; }
+.reglages summary::-webkit-details-marker { display: none; }
+.reglages:not([open]) summary { margin-bottom: 0; }
+.resume { display: flex; align-items: center; gap: 8px; color: var(--mute); }
+.reglages[open] .resume { display: none; }
+
+/* Grand bouton micro : aplat cyan, anneau au trait quand il écoute (pas de halo) */
+.mic {
+  position: relative; width: 132px; height: 132px; margin: 18px auto 20px; border-radius: 50%;
+  border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; flex: none;
+  font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  transition: transform .15s var(--ease), background .15s, color .15s; touch-action: manipulation;
+}
+.mic svg.i.lg { width: 30px; height: 30px; }
+.mic:hover { filter: brightness(1.08); }
+.mic:active { transform: scale(.96); }
+.mic:disabled { opacity: .45; cursor: not-allowed; filter: none; transform: none; }
+.mic.on { background: var(--panel-3); color: var(--accent); }
+.mic.on::after {
+  content: ''; position: absolute; inset: -9px; border-radius: 50%; border: 2px solid var(--accent);
+  animation: ecoute 1.2s var(--ease) infinite;
+}
+@keyframes ecoute { from { transform: scale(.94); opacity: 1; } to { transform: scale(1.12); opacity: 0; } }
+
+.ask { display: flex; gap: 8px; }
+.ask .input { flex: 1; min-width: 0; }
+.ask .btn.icon-only { width: 42px; min-height: 42px; }
+
+/* Réglages de l'appareil */
+.row .sub { display: block; font-size: 12px; color: var(--mute); }
+.row.opt { cursor: pointer; }
+.card-head + .row { border-top: 0; }
+.row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); flex: none; cursor: pointer; }
+.input.sel { min-height: 36px; padding: 0 10px; }
+.input.sel select { padding: 6px 0; cursor: pointer; }
+
+/* Message d'erreur (micro bloqué, connexion requise) */
+.notice {
+  margin: 0; padding: 10px 14px; border-radius: var(--r-sm); font-size: 14px;
+  color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+}
+
+/* Conversation : la plus récente en bas, comme une messagerie */
+.son { display: flex; align-items: center; gap: 8px; }
+.chat { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column-reverse; gap: 8px; overflow: auto; }
+.chat li { max-width: min(85%, 760px); padding: 9px 13px; border-radius: var(--r); font-size: 14px; animation: fade .25s var(--ease) both; overflow-wrap: anywhere; }
+.chat li.moi { align-self: flex-end; background: var(--panel-3); }
+.chat li.maison { align-self: flex-start; border: 1px solid var(--line); background: var(--panel-2); }
+.chat li small { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11px; color: var(--mute); }
+
+/* ---------- Téléphone : plein écran façon application ---------- */
+@media (max-width: 900px) {
+  /* colonne plein écran : en-tête, contenu, onglets (aucune hauteur codée en dur) */
+  .page-voix { overflow: hidden; overscroll-behavior: none; }
+  .page-voix .shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
+  .page-voix .topbar { flex: none; }
+  .page-voix .tabbar { position: static; flex: none; }
+  .main.voix { flex: 1; height: auto; min-height: 0; padding: 10px 12px 12px; gap: 10px; overflow: hidden; }
+  .voix .page-head, .voix .aide { display: none; }
+  .voix-grid { display: flex; flex-direction: column; align-items: stretch; gap: 10px; flex: 1; min-height: 0; }
+  .reglages { order: 0; align-self: stretch; padding: 10px 14px; flex: none; max-height: 55%; overflow: auto; }
+  .reglages[open] { order: 0; }
+  .voix-chat { order: 1; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 14px; }
+  .voix-chat .card-head { margin-bottom: 6px; }
+  .voix-chat .chat { flex: 1; max-height: none; min-height: 0; }
+  .voix-chat .empty { flex: 1; justify-content: center; padding: 12px; }
+  .voix-main { order: 2; flex: none; background: transparent; border: 0; padding: 0; gap: 12px; }
+  .mic { width: 112px; height: 112px; margin: 4px auto 2px; }
+  .ask .input { min-height: 46px; }
+  .ask input { font-size: 16px; }   /* évite le zoom automatique sur iPhone */
+  .ask .btn.icon-only { width: 46px; min-height: 46px; }
+}
+@media (max-width: 900px) and (max-height: 640px) {
+  .mic { width: 84px; height: 84px; }
+  .mic #micLbl { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mic.on::after { animation: none; opacity: 1; transform: none; }
+}
+
+/* ---------- Mode widget : /voix ouverte dans le panneau flottant de l'application ---------- */
+.widget-head { display: none; }
+.widget .sidebar, .widget .topbar, .widget .tabbar, .widget .voix .page-head { display: none !important; }
+.widget .shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
+.widget .widget-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none;
+  padding: calc(8px + env(safe-area-inset-top)) 10px 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.widget .widget-head .brand { padding: 0; font-size: 13px; letter-spacing: .06em; font-weight: 600; }
+.widget .widget-head .logo { width: 22px; height: 22px; }
+.widget .main.voix { flex: 1; height: auto; min-height: 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }

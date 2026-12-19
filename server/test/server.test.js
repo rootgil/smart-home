@@ -388,6 +388,17 @@ test('page /voix servie, sans script en ligne (CSP)', async () => {
   assert.doesNotMatch(html, /<script>/);
 });
 
+test('/voix encadrable par l\'application seulement ; le reste reste interdit en cadre', async () => {
+  const voix = await fetch(`${base}/voix?widget`);
+  assert.match(voix.headers.get('content-security-policy'), /frame-ancestors 'self'/);
+  assert.equal(voix.headers.get('x-frame-options'), 'SAMEORIGIN');
+  const appli = await fetch(`${base}/app`);
+  assert.match(appli.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  const html = await (await fetch(`${base}/app`)).text();
+  assert.match(html, /id="assistFab"/);
+  assert.doesNotMatch(html, /class="tab" href="\/voix"/);
+});
+
 test('découverte : le serveur répond à SMARTHOME_DISCOVER avec son port MQTT, ignore le reste', async () => {
   const sock = dgram.createSocket('udp4');
   await new Promise(r => sock.bind(0, r));

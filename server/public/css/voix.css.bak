@@ -1,0 +1,28 @@
+/* Assistant vocal : page autonome (/voix), mêmes teintes que l'application */
+:root{--bg:#eef1f4;--panel:#fff;--ink:#0f2a44;--mute:#5b6b80;--line:#dce3eb;--teal:#0e9f8a}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1520;--panel:#162233;--ink:#e6edf5;--mute:#9aabbf;--line:#26364a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;padding:16px}
+main{width:min(560px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px}
+h1{margin:0 0 4px;font-size:24px}
+p.sub{margin:0 0 20px;color:var(--mute);font-size:14px}
+.mic{width:120px;height:120px;border-radius:50%;border:0;background:var(--teal);color:#fff;font-size:15px;font-weight:700;cursor:pointer;display:block;margin:8px auto 16px}
+.mic:disabled{opacity:.5;cursor:not-allowed}
+.mic.on{animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 14px rgba(14,159,138,.25)}}
+form{display:flex;gap:8px}
+input#t{flex:1;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+button.send{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+label{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--mute);margin:12px 0}
+ol{list-style:none;padding:0;margin:16px 0 0;display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto}
+li{padding:8px 12px;border-radius:10px;font-size:15px}
+li.moi{background:var(--bg);align-self:flex-end}
+li.maison{border:1px solid var(--line)}
+.warn{color:#c0392b;font-size:14px}
+.warn a,.foot a{color:var(--teal)}
+.foot{margin:16px 0 0;font-size:14px;text-align:center}
+.piece{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 8px;font-size:14px;color:var(--mute)}
+.piece label{margin:0}
+.piece select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.lecture{color:var(--teal);font-weight:600}
+li small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
