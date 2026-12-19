@@ -74,10 +74,10 @@
           </label>
         </details>
 
-        <section class="card voix-chat" aria-label="Conversation">
+        <section class="card voix-chat" aria-label="Conversation et musique">
           <div class="card-head">
-            <span class="label"><i data-icon="list"></i>Conversation</span>
-            <span class="son"><span id="lecture" class="chip accent" hidden></span><button id="stop" class="btn sm" type="button" hidden>Arrêter</button></span>
+            <div class="seg"><button type="button" data-onglet="conversation" aria-pressed="true">Conversation</button><button type="button" data-onglet="musique" aria-pressed="false">Musique <span id="nbChansons" class="mono"></span></button></div>
+            <button class="btn sm icon-only ghost" id="effacer" type="button" aria-label="Effacer la conversation" title="Effacer la conversation"><i data-icon="trash"></i></button>
           </div>
           <ol id="log" class="chat" aria-live="polite">
             <li class="maison guide">
@@ -90,6 +90,26 @@
               </ul>
             </li>
           </ol>
+          <div id="musique" class="musique" hidden>
+            <ul id="chansons" class="chansons" aria-label="Chansons disponibles"></ul>
+            <div class="empty" id="sansChanson" hidden><i data-icon="music"></i>Aucune chanson pour le moment.<br>Copiez des fichiers mp3, ogg, m4a ou wav dans le dossier server/sons/ du serveur.</div>
+          </div>
+          <div id="lecteur" class="lecteur" role="group" aria-label="Lecteur de musique" hidden>
+            <div class="piste">
+              <span class="ico"><i data-icon="music"></i></span>
+              <span class="txt"><b id="titre"></b><small id="artiste"></small></span>
+              <span class="cmds">
+                <button class="btn icon-only ghost" id="precedent" type="button" aria-label="Chanson précédente"><i data-icon="prev"></i></button>
+                <button class="btn icon-only primary" id="lire" type="button" aria-label="Lecture"></button>
+                <button class="btn icon-only ghost" id="suivant" type="button" aria-label="Chanson suivante"><i data-icon="next"></i></button>
+                <button class="btn icon-only ghost" id="stop" type="button" aria-label="Arrêter"><i data-icon="stop"></i></button>
+              </span>
+            </div>
+            <div class="barre">
+              <span id="temps" class="temps"><span id="ecoule" class="mono">0:00</span><input type="range" id="avance" min="0" max="0" step="0.1" value="0" aria-label="Position dans la chanson"><span id="total" class="mono">–:––</span></span>
+              <label class="vol"><i data-icon="volume" class="sm"></i><input type="range" id="volume" min="0" max="1" step="0.05" value="0.6" aria-label="Volume"></label>
+            </div>
+          </div>
         </section>
 
         <section class="card voix-main" aria-label="Commande">
@@ -113,6 +133,7 @@
   </div>
 
   <script type="module" src="/js/voix-page.js"></script>
+  <script type="module" src="/js/lecteur.js"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/js/sons.js"></script>
   <script src="/js/voix.js"></script>

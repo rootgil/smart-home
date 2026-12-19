@@ -488,6 +488,7 @@ function listeMusiques() {
   musiquesCache = { t: Date.now(), liste };
   return liste;
 }
+app.get('/api/music', needLogin, (req, res) => res.json(listeMusiques()));   // liste du lecteur (page /voix)
 app.use('/sons', needLogin, (req, res, next) => {
   const f = decodeURIComponent(req.path.slice(1));
   if (!AUDIO.test(f)) return res.status(404).end();
@@ -509,8 +510,22 @@ express.raw({ type: 'audio/*', limit: '2mb' }), asyncRoute(async (req, res) => {
   res.json({ text });
 }));
 
-// Contexte de la conversation : derniers échanges de chaque connexion, en mémoire seulement
-// (jamais en base), oubliés après 5 minutes de silence. Sert à OpenAI (« éteins-la »).
+// Conversation affichée sur la page Kora : en base, par compte, retrouvée après un rechargement.
+app.get('/api/voice/history', needLogin, (req, res) => res.json(q.echanges.all(req.session.user.id)));
+app.delete('/api/voice/history', needLogin, (req, res) => {
+  q.delEchanges.run(req.session.user.id);
+  conversations.delete(req.sessionID);
+  res.json({ ok: true });
+});
+function garderEchange(userId, moi, kora, sensible) {
+  // phrase qui peut contenir le code de la porte : ni la phrase, ni les mots que Kora en répète
+  if (sensible) { moi = '(phrase avec un code, non enregistrée)'; kora = kora.replace(/«[^»]*»/g, '« … »'); }
+  q.addEchange.run(userId, moi, kora);
+  q.trimEchanges.run({ id: userId });
+}
+
+// Contexte envoyé à OpenAI (« éteins-la ») : derniers échanges de chaque connexion, en mémoire,
+// oubliés après 5 minutes de silence.
 const CONTEXTE_MS = 5 * 60_000, CONTEXTE_MAX = 4;
 const conversations = new Map();     // identifiant de session -> { t, echanges }
 function echangesDe(sid) {
@@ -575,6 +590,7 @@ app.post('/api/voice', needLogin, asyncRoute(async (req, res) => {
   req.session.voice = ctx.session;
   for (const m of alertes) { audit(by, 'voice', m); raiseAlert('voice', 'high', m, true); }
   if (!plan.sensible) conversations.set(req.sessionID, { t: Date.now(), echanges: [...echanges, { moi: texte, kora: phrase }].slice(-CONTEXTE_MAX) });
+  garderEchange(req.session.user.id, texte, phrase, plan.sensible);
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   res.set('Server-Timing', `voix;dur=${ms.toFixed(1)}`);
   const outils = resultats.map(r => r.outil).filter(Boolean);

@@ -373,6 +373,42 @@ test('voix + OpenAI : plusieurs actions, contexte des échanges précédents, co
   dev.end(true);
 });
 
+test('conversation gardée en base : par compte, sans le code de la porte, effaçable', async () => {
+  const json = (url, cookie, method = 'GET', body) => fetch(base + url, { method,
+    headers: { Cookie: cookie, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+  const admin = cookieOf(await login('admin', PASSWORD));
+  assert.equal((await fetch(`${base}/api/voice/history`)).status, 401);
+  assert.equal((await json('/api/voice/history', admin, 'DELETE')).status, 200);
+  assert.deepEqual(await (await json('/api/voice/history', admin)).json(), []);
+
+  await json('/api/voice', admin, 'POST', { text: 'comment tu t\'appelles' });
+  await json('/api/voice', admin, 'POST', { text: 'ouvre la porte' });
+  await json('/api/voice', admin, 'POST', { text: 'danse et quarante-huit vingt et un' });   // code mal reconnu
+  await json('/api/voice', admin, 'POST', { text: 'ouvre la porte 4821' });
+
+  // une autre connexion du même compte (rechargement, téléphone) retrouve tout, dans l'ordre
+  const h = await (await json('/api/voice/history', cookieOf(await login('admin', PASSWORD)))).json();
+  assert.equal(h.length, 4);
+  assert.equal(h[0].moi, 'comment tu t\'appelles');
+  assert.match(h[0].kora, /Kora/);
+  assert.equal(h[1].moi, 'ouvre la porte');
+  assert.equal(h[3].moi, '(phrase avec un code, non enregistrée)');
+  assert.doesNotMatch(JSON.stringify(h), /4821|quarante|vingt/);
+
+  // chaque compte a la sienne ; elle disparaît avec le compte
+  const users = await (await json('/api/users', admin, 'POST', { username: 'zoe', password: 'Famille-Verte-88', role: 'family' })).json();
+  const zoe = cookieOf(await login('zoe', 'Famille-Verte-88'));
+  await json('/api/me/password', zoe, 'PUT', { current: 'Famille-Verte-88', password: 'Maison-Verte-99' });   // imposé à la première connexion
+  assert.deepEqual(await (await json('/api/voice/history', zoe)).json(), []);
+  await json('/api/voice', zoe, 'POST', { text: 'bilan' });
+  assert.equal((await (await json('/api/voice/history', zoe)).json()).length, 1);
+  assert.equal((await (await json('/api/voice/history', admin)).json()).length, 4);
+  assert.equal((await json(`/api/users/${users.find(u => u.username === 'zoe').id}`, admin, 'DELETE')).status, 200);
+
+  assert.equal((await json('/api/voice/history', admin, 'DELETE')).status, 200);
+  assert.deepEqual(await (await json('/api/voice/history', admin)).json(), []);
+});
+
 test('reconnaissance vocale par OpenAI : désactivée par défaut, activée par un admin, son relayé sans exposer la clé', async () => {
   const cookie = cookieOf(await login('admin', PASSWORD));
   const options = () => fetch(`${base}/api/voice/options`, { headers: { Cookie: cookie } }).then(r => r.json());
@@ -463,6 +499,10 @@ test('sons : joués par l\'assistant ouvert (un seul appareil, comme une enceint
   await new Promise(r => setTimeout(r, 200));
   assert.deepEqual(assistant.recus.filter(e => e[0] === 'son').map(e => e[1]), [{ type: 'jouer', son: 'pluie' }, { type: 'arreter' }]);
   assert.equal(appli.recus.filter(e => e[0] === 'son').length, 0);   // les autres pages de l'app ne jouent rien
+  // liste du lecteur : noms de fichiers audio, connexion obligatoire
+  assert.equal((await fetch(`${base}/api/music`)).status, 401);
+  const liste = await (await fetch(`${base}/api/music`, { headers: { Cookie: cookie } })).json();
+  assert.ok(Array.isArray(liste) && liste.every(f => /\.(mp3|ogg|m4a|wav)$/i.test(f)));
   // fichiers de musique : connexion obligatoire, rien en dehors de server/sons/
   assert.equal((await fetch(`${base}/sons/a.mp3`)).status, 401);
   assert.equal((await fetch(`${base}/sons/..%2Fserver.js`, { headers: { Cookie: cookie } })).status, 404);

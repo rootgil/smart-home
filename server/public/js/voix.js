@@ -4,14 +4,32 @@
 // Un seul appareil, comme une enceinte connectée : les sons demandés (« mets de la pluie ») sont joués ici.
 const $ = id => document.getElementById(id);
 const log = $('log'), mic = $('mic'), continu = $('continu'), warn = $('warn');
-const lecture = $('lecture'), stop = $('stop');
-const micLbl = $('micLbl'), silence = $('silence');
+const micLbl = $('micLbl');
 
-function ajoute(cls, txt, detail) {
+function bulle(cls, txt, detail) {
   const li = document.createElement('li'); li.className = cls; li.textContent = txt;
   if (detail) { const s = document.createElement('small'); s.textContent = detail; li.append(s); }
-  log.prepend(li);
+  return li;
 }
+function ajoute(cls, txt, detail) { log.prepend(bulle(cls, txt, detail)); }
+
+// --- conversation gardée par le serveur : réaffichée au chargement, effaçable ---
+const guide = log.querySelector('.guide'), effacer = $('effacer');
+(async () => {
+  try {
+    const r = await fetch('/api/voice/history');
+    if (!r.ok) return;
+    const echanges = await r.json();
+    log.setAttribute('aria-live', 'off');          // un lecteur d'écran ne relit pas tout l'historique
+    guide.before(...echanges.reverse().flatMap(e => [bulle('maison', e.kora, e.ts.slice(0, 16)), bulle('moi', e.moi)]));
+    setTimeout(() => log.setAttribute('aria-live', 'polite'), 500);
+  } catch { /* serveur injoignable : conversation vide */ }
+})();
+effacer.addEventListener('click', async () => {
+  if (!confirm('Effacer toute la conversation avec Kora ?')) return;
+  const r = await fetch('/api/voice/history', { method: 'DELETE' }).catch(() => null);
+  if (r?.ok) log.replaceChildren(guide); else ajoute('maison', 'La conversation n\'a pas pu être effacée.');
+});
 function avertir(html) { warn.hidden = false; warn.innerHTML = html; }
 
 // --- liaison temps réel : cet assistant reçoit les sons à jouer ---
@@ -39,11 +57,6 @@ socket.on('son', m => {
     else Sons.jouer(m);
   }
 });
-Sons.onChange(nom => {
-  lecture.hidden = stop.hidden = !nom; lecture.textContent = nom ? `♪ ${nom}` : '';
-  if (silence) silence.hidden = !!nom;
-});
-stop.addEventListener('click', () => Sons.arreter());
 
 // --- envoi d'une phrase, avec mesure du temps ---
 async function envoyer(txt, ecouteMs) {

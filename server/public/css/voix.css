@@ -68,7 +68,6 @@
 }
 
 /* Conversation : la plus récente en bas, comme une messagerie */
-.son { display: flex; align-items: center; gap: 8px; }
 .chat { list-style: none; padding: 0 8px 0 0; margin: 0; display: flex; flex-direction: column-reverse; gap: 8px; overflow: hidden auto; }
 .chat li { max-width: min(85%, 760px); padding: 9px 13px; border-radius: var(--r); font-size: 14px; animation: fade .25s var(--ease) both; overflow-wrap: anywhere; }
 .chat li.moi { align-self: flex-end; background: var(--panel-3); }
@@ -123,3 +122,39 @@
 .kora-sub { margin: 4px 0 0; }
 .widget .widget-head .brand span:first-of-type { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .widget-sub { color: var(--mute); font-size: 12px; font-weight: 500; letter-spacing: 0; }
+
+/* ---------- Musique : liste des chansons et lecteur ---------- */
+.musique { flex: 1; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; }
+.musique .empty { flex: 1; justify-content: center; }
+.seg .mono { font-size: 11px; color: var(--mute); }
+.chansons { list-style: none; margin: 0; padding: 0 8px 0 0; }
+.chanson {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 8px; border: 0; border-radius: var(--r-sm);
+  background: transparent; text-align: left; transition: background .15s;
+}
+.chanson:hover { background: var(--panel-2); }
+.chanson[aria-current] { background: var(--panel-3); color: var(--accent); }
+.voix-chat .ico { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--panel-2); color: var(--mute); }
+.chanson[aria-current] .ico, .lecteur .ico { color: var(--accent); }
+.voix-chat .txt { flex: 1; min-width: 0; }
+.voix-chat .txt b, .voix-chat .txt small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voix-chat .txt b { font-size: 14px; font-weight: 600; }
+.voix-chat .txt small { font-size: 12px; color: var(--mute); }
+.lecteur { flex: none; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel-2); }
+.lecteur .ico { background: var(--panel-3); }
+.piste { display: flex; align-items: center; gap: 12px; }
+.cmds { display: flex; align-items: center; gap: 4px; flex: none; }
+.cmds .primary { border-radius: 50%; }
+.barre { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+.temps { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--mute); }
+.temps input { flex: 1; min-width: 0; }
+.vol { display: flex; align-items: center; gap: 6px; color: var(--mute); margin-left: auto; }
+.vol input { width: 72px; }
+.lecteur input[type="range"] { appearance: none; height: 16px; margin: 0; background: transparent; cursor: pointer; }
+.lecteur input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line-2); }
+.lecteur input[type="range"]::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--accent); }
+.lecteur input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line-2); }
+.lecteur input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
+.lecteur input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--accent); }
+@media (pointer: coarse) { .vol { display: none; } }   /* téléphone : boutons de volume de l'appareil */
+@media (max-width: 900px) { .lecteur { padding: 10px; } .piste > .ico { display: none; } }

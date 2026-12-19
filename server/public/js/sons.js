@@ -3,9 +3,21 @@
 // Un navigateur ne joue du son qu'après un geste de l'utilisateur : le premier appui sur la page
 // (bouton Parler, Envoyer, choix de la pièce) « déverrouille » l'audio, ensuite la voix suffit.
 const Sons = (() => {
-  let ctx = null, sortie = null, source = [], minuterie = null, volume = 0.6, audio = null, nomEnCours = null;
-  let liste = [], position = 0;      // musique : fichiers à lire, et le prochain
+  let ctx = null, sortie = null, source = [], minuterie = null, volume = 0.6, audio = null;
+  let liste = [], index = 0;         // musique : fichiers à lire, et celui en cours
+  let ambiance = null;               // nom de l'ambiance en cours
+  let bloque = false;                // le navigateur attend un geste avant de jouer
   const surChangement = [];
+
+  function etat() {
+    return {
+      genre: audio ? 'musique' : ambiance ? 'ambiance' : null,
+      nom: ambiance, fichier: audio ? liste[index] : null,
+      pause: !!audio && audio.paused, bloque, volume,
+      temps: audio ? audio.currentTime : 0, duree: audio ? audio.duration : NaN,
+    };
+  }
+  function signaler() { const e = etat(); surChangement.forEach(f => f(e)); }
 
   function audioCtx() {
     if (!ctx) {
@@ -65,53 +77,68 @@ const Sons = (() => {
     },
   };
 
-  function arreter() {
+  // Coupe le son en cours, sans prévenir l'affichage
+  function couper() {
     for (const s of source) { try { s.stop(); } catch { /* déjà arrêté */ } }
     source = [];
     clearInterval(minuterie); minuterie = null;
-    // sans détacher onerror, vider src déclencherait une erreur et donc le morceau suivant
-    if (audio) { audio.onended = audio.onerror = null; audio.pause(); audio.src = ''; audio = null; }
-    liste = []; position = 0;
-    nomEnCours = null; surChangement.forEach(f => f(null));
+    if (audio) {
+      // sans détacher les évènements, vider src déclencherait une erreur et donc le morceau suivant
+      audio.onended = audio.onerror = audio.onplay = audio.onpause = audio.ontimeupdate = audio.onloadedmetadata = null;
+      audio.pause(); audio.src = ''; audio = null;
+    }
+    ambiance = null; bloque = false;
   }
+  function arreter() { couper(); liste = []; index = 0; signaler(); }
 
-  function musique(fichiers) {       // lecture des fichiers à la suite
-    liste = fichiers;
-    const suivant = () => {
-      if (position >= liste.length) { arreter(); return; }
-      const f = liste[position++];
-      audio = new Audio('/sons/' + encodeURIComponent(f));
-      audio.volume = volume;
-      audio.onended = suivant;
-      audio.onerror = suivant;
-      const morceau = audio;
-      morceau.play().catch(() => { if (audio === morceau) surChangement.forEach(fn => fn('Touchez la page pour autoriser le son')); });
-      nomEnCours = f.replace(/\.[a-z0-9]+$/i, ''); surChangement.forEach(fn => fn(nomEnCours));
-    };
-    suivant();
+  function lancer(morceau) {
+    bloque = false;
+    morceau.play().catch(() => { if (audio === morceau && morceau.paused) { bloque = true; signaler(); } });
   }
+  function lire(i) {                 // lit liste[i], puis les suivants
+    couper();
+    if (i >= liste.length) { arreter(); return; }
+    index = i;
+    audio = new Audio('/sons/' + encodeURIComponent(liste[i]));
+    audio.volume = volume;
+    audio.onended = audio.onerror = () => lire(i + 1);
+    audio.onplay = audio.onpause = audio.ontimeupdate = audio.onloadedmetadata = signaler;
+    lancer(audio);
+    signaler();
+  }
+  function basculer() { if (audio) { if (audio.paused) lancer(audio); else audio.pause(); } }
+  function aller(t) { if (audio && Number.isFinite(audio.duration)) audio.currentTime = t; }
 
   // « Chanson suivante » : la suite de la liste ; liste finie, le reste de la musique du serveur
   function suivante(fichiers) {
-    const enCours = audio ? liste[position - 1] : null, reste = audio ? liste.slice(position) : [];
-    const autres = fichiers.filter(f => f !== enCours);
-    arreter();
-    musique(reste.length ? reste : autres.length ? autres : fichiers);
+    if (audio && index + 1 < liste.length) { lire(index + 1); return; }
+    if (!fichiers.length) return;
+    const autres = fichiers.filter(f => !audio || f !== liste[index]);
+    liste = autres.length ? autres : fichiers;
+    lire(0);
+  }
+  // Début du morceau, ou morceau d'avant si on vient de commencer (comme sur tout lecteur)
+  function precedente() {
+    if (!audio) return;
+    if (audio.currentTime > 3 || index === 0) aller(0); else lire(index - 1);
   }
 
   function jouer(m) {
-    arreter();
-    if (m.son === 'musique' && Array.isArray(m.fichiers) && m.fichiers.length) return musique(m.fichiers);
-    const a = AMBIANCES[m.son] || AMBIANCES.berceuse;
-    a();
-    nomEnCours = m.son.replace('_', ' '); surChangement.forEach(f => f(nomEnCours));
+    if (m.son === 'musique' && Array.isArray(m.fichiers) && m.fichiers.length) { liste = m.fichiers; lire(m.debut || 0); return; }
+    couper();
+    const nom = AMBIANCES[m.son] ? m.son : 'berceuse';
+    AMBIANCES[nom]();
+    ambiance = nom.replace('_', ' ');
+    signaler();
   }
 
-  function changerVolume(sens) {
-    volume = Math.min(1, Math.max(0.05, volume + (sens === 'plus' ? 0.15 : -0.15)));
+  function reglerVolume(v) {
+    volume = Math.min(1, Math.max(0, v));
     if (sortie) sortie.gain.value = volume;
     if (audio) audio.volume = volume;
+    signaler();
   }
+  function changerVolume(sens) { reglerVolume(Math.max(0.05, volume + (sens === 'plus' ? 0.15 : -0.15))); }
 
-  return { deverrouiller, jouer, suivante, arreter, changerVolume, onChange: f => surChangement.push(f) };
+  return { deverrouiller, jouer, suivante, precedente, basculer, aller, arreter, changerVolume, reglerVolume, etat, onChange: f => surChangement.push(f) };
 })();

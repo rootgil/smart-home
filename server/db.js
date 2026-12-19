@@ -64,6 +64,15 @@ CREATE TABLE IF NOT EXISTS sessions (
   sess TEXT NOT NULL,
   expires INTEGER NOT NULL
 );
+-- Conversation avec Kora, par compte (jamais le code de la porte)
+CREATE TABLE IF NOT EXISTS conversations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  ts TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  moi TEXT NOT NULL,
+  kora TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, id);
 CREATE TABLE IF NOT EXISTS app_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -160,6 +169,13 @@ export const q = {
   alerts: db.prepare('SELECT * FROM alerts ORDER BY id DESC LIMIT 200'),
   alertById: db.prepare('SELECT * FROM alerts WHERE id = ?'),
   setAlertStatus: db.prepare('UPDATE alerts SET status = ? WHERE id = ?'),
+
+  // conversation avec Kora : les 100 derniers échanges de chaque compte
+  addEchange: db.prepare('INSERT INTO conversations(user_id, moi, kora) VALUES (?, ?, ?)'),
+  trimEchanges: db.prepare('DELETE FROM conversations WHERE user_id = @id AND id NOT IN ' +
+    '(SELECT id FROM conversations WHERE user_id = @id ORDER BY id DESC LIMIT 100)'),
+  echanges: db.prepare('SELECT ts, moi, kora FROM conversations WHERE user_id = ? ORDER BY id'),
+  delEchanges: db.prepare('DELETE FROM conversations WHERE user_id = ?'),
 
   settings: db.prepare('SELECT key, value FROM settings'),
   setSetting: db.prepare(

@@ -154,7 +154,8 @@ Page **`/voix`** du serveur (ex. `http://IP_DE_L_ORDINATEUR:3000/voix`), après 
 
 - **Plusieurs ordres par phrase** : « allume la lumière du salon et mets de la musique », « éteins la lumière du salon et de la cuisine ». Chaque ordre est vérifié séparément : si un module manque, les autres sont quand même exécutés.
 - **Suite d'une question** : après « Dans quelle pièce ? », répondre « salon » suffit.
-- **Contexte** (avec OpenAI seulement) : « éteins-la », « et dans la chambre ? ». Le serveur garde les 4 derniers échanges de chaque connexion, **en mémoire**, et les oublie après 5 minutes ou au redémarrage. La conversation n'est jamais enregistrée en base ; seules les actions exécutées sont dans l'historique.
+- **Contexte** (avec OpenAI seulement) : « éteins-la », « et dans la chambre ? ». Le serveur garde les 4 derniers échanges de chaque connexion en mémoire, et les oublie après 5 minutes ou au redémarrage.
+- **Conversation gardée** : les 100 derniers échanges de chaque compte sont enregistrés dans la base du serveur. On les retrouve après un rechargement ou sur un autre appareil, et la corbeille de la page Kora les efface. Une phrase qui peut contenir le code de la porte n'est jamais enregistrée.
 
 ### Sons et musique
 
@@ -163,6 +164,7 @@ L'assistant fonctionne comme une enceinte connectée : **un seul appareil**, cel
 - « mets de la pluie », « joue les vagues », « lance une berceuse », « mets un réveil », « du bruit blanc » : ambiances générées par l'appareil lui-même, sans fichier ni Internet.
 - « mets de la musique » : lit au hasard les fichiers déposés dans **`server/sons/`** (mp3, ogg, m4a, wav). « mets la musique Davido » lit tous les fichiers dont le nom contient « Davido » : nommez-les « Artiste - Titre.mp3 ». Ce dossier est ignoré par Git.
 - « chanson suivante », « change de musique » : passe à la suite de la liste, puis au reste de la musique.
+- Onglet **Musique** de la page Kora : toutes les chansons du serveur ; on en touche une pour la lancer. Dès qu'un son joue, le **lecteur** s'affiche (pause, précédente, suivante, position, volume). La voix et les boutons commandent le même lecteur.
 - « arrête la musique », « stop », « monte le son », « baisse le son ».
 
 Les pièces ne servent que pour les lumières, et seulement si la pièce est dite dans la phrase (« allume la lumière de la cuisine ») ; sinon l'assistant demande « Dans quelle pièce ? ». Un navigateur ne joue du son qu'après un premier geste : touchez une fois le bouton Parler. Gardez l'écran allumé.
