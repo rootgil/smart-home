@@ -22,6 +22,9 @@ import { checkPassword, hashPassword, verifyPassword } from './security/password
 import { createLoginGuard } from './security/loginGuard.js';
 import { setupMqttSecurity, sanitizeTelemetry } from './security/mqttAuth.js';
 import { securityHeaders, requireSameOrigin, sameOrigin, SqliteSessionStore } from './security/http.js';
+import { repondre } from './voice/assistant.js';
+import { parNom as outilsVoix, PIECES_SON } from './voice/tools.js';
+import { comprendreAvecLLM } from './voice/llm.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HTTP_PORT = Number(process.env.PORT || 3002);
@@ -83,9 +86,16 @@ function mqttPublish(topic, obj, retain = false) {
   broker.publish({ topic, payload: Buffer.from(JSON.stringify(obj)), qos: 1, retain }, () => {});
 }
 
+// Code de la porte du salon (module Accès, v2) : DOOR_CODE dans server/.env, 4 à 6 chiffres.
+// Le même code sert au clavier de la porte (envoyé à la carte) et à l'assistant vocal.
+// Sans DOOR_CODE : le clavier garde son code enregistré et la porte ne s'ouvre pas à la voix.
+const DOOR_CODE = /^\d{4,6}$/.test(process.env.DOOR_CODE || '') ? process.env.DOOR_CODE : null;
+if (process.env.DOOR_CODE && !DOOR_CODE) console.warn('[ACCÈS] DOOR_CODE ignoré : 4 à 6 chiffres attendus');
+
 function publishConfig() {
   const cfg = getSettings();
   cfg.badges = q.activeBadges.all().map(b => b.uid);
+  if (DOOR_CODE) cfg.door_code = DOOR_CODE;
   mqttPublish(T.config, cfg, true);   // conservé : la carte le reçoit à chaque connexion
 }
 
@@ -237,6 +247,7 @@ app.use((req, res, next) => {
   landingStatic(req, res, next);
 });
 app.get(['/app', '/app/'], (req, res) => res.sendFile(path.join(here, 'public', 'index.html')));
+app.get(['/voix', '/voix/'], (req, res) => res.sendFile(path.join(here, 'public', 'voix.html')));
 app.get('/', (req, res) => res.redirect('/app'));   // sans dossier landing : directement l'application
 app.use(express.static(path.join(here, 'public'), { index: false }));
 // Bibliothèques servies en local : l'application marche sans Internet
@@ -377,8 +388,9 @@ function describe(c) {
 
 // Module de la maison nécessaire à une commande (cf. MOD_* dans config.h de l'ESP32).
 const MODULE_NAMES = { eclairage: 'Éclairage (M2)', climat: 'Climat (M3)', portail: 'Portail (M7)', arrosage: 'Arrosage (M8)',
-                       couvercle: 'Couvercle de poubelle (M9)' };
+                       couvercle: 'Couvercle de poubelle (M9)', acces: 'Accès, porte du salon (v2)' };
 function moduleFor(c) {
+  if (c.action === 'door' || c.target === 'lamp_bureau') return 'acces';   // module Accès (v2) seulement
   if (LAMPS.includes(c.target) || c.target === 'lights' || c.target === 'ext') return 'eclairage';
   if (c.target === 'fan') return 'climat';
   if (c.target === 'water_pump' || c.target === 'water' || c.action === 'water') return 'arrosage';
@@ -428,6 +440,109 @@ app.post('/api/scenario', needLogin, (req, res) => {
   audit(req.session.user.username, 'scenario', `Scénario ${SCENARIOS[name]}`);
   res.json({ ok: true });
 });
+
+// --- Assistant vocal (« petit Alexa ») : page /voix, sur PC ou téléphone ---
+// Le navigateur transforme la parole en texte et lit la réponse à voix haute ; ici on comprend
+// la phrase (voice/intents.js), puis on valide les ordres comme ceux de l'application avant de
+// les publier. Les clients MQTT n'ont pas le droit de publier sur smarthome/cmd : tout passe ici.
+// La porte du salon ne s'ouvre qu'avec le code (DOOR_CODE) : elle n'est pas dans /api/command.
+function buildVoiceCommand(o) {
+  if (o.action === 'scenario') return Object.hasOwn(SCENARIOS, o.value) ? { action: 'scenario', value: o.value } : null;
+  if (o.action === 'door') return ['open', 'close'].includes(o.value) ? { action: 'door', value: o.value } : null;
+  if (o.action === 'set' && o.target === 'lamp_bureau') return typeof o.value === 'boolean' ? { action: 'set', target: 'lamp_bureau', value: o.value } : null;
+  return buildCommand(o);
+}
+function describeVoice(c) {
+  if (c.action === 'scenario') return `Scénario ${SCENARIOS[c.value]}`;
+  if (c.action === 'door') return c.value === 'open' ? 'Ouverture de la porte du salon (code correct)' : 'Fermeture de la porte du salon';
+  if (c.target === 'lamp_bureau') return `Lampe bureau ${c.value ? 'allumée' : 'éteinte'}`;
+  return describe(c);
+}
+
+// OpenAI (facultatif) : OPENAI_API_KEY dans server/.env. La clé ne quitte jamais le serveur.
+const OPENAI = {
+  apiKey: process.env.OPENAI_API_KEY || '',
+  model: process.env.OPENAI_MODEL || 'gpt-6-luna',
+  timeoutMs: Number(process.env.OPENAI_TIMEOUT_MS || 4000),   // au-delà : « je n'ai pas compris » (rapidité)
+  baseUrl: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+};
+if (OPENAI.apiKey) console.log(`Assistant vocal : phrases non comprises envoyées à OpenAI (modèle ${OPENAI.model})`);
+
+// Musique : fichiers audio déposés dans server/sons/ (mp3, ogg, m4a, wav), lus par les téléphones.
+const sonsDir = path.join(here, 'sons');
+const AUDIO = /^[^/\\]+\.(mp3|ogg|m4a|wav)$/i;
+let musiquesCache = { t: 0, liste: [] };
+function listeMusiques() {
+  if (Date.now() - musiquesCache.t < 5000) return musiquesCache.liste;
+  let liste = [];
+  try { liste = fs.readdirSync(sonsDir).filter(f => AUDIO.test(f)).sort(); } catch { /* pas de dossier sons : aucune musique */ }
+  musiquesCache = { t: Date.now(), liste };
+  return liste;
+}
+app.use('/sons', needLogin, (req, res, next) => {
+  const f = decodeURIComponent(req.path.slice(1));
+  if (!AUDIO.test(f)) return res.status(404).end();
+  res.sendFile(path.join(sonsDir, f), err => err && next());
+});
+
+// erreur inattendue dans la route async : réponse 500 au lieu d'un arrêt du serveur
+const asyncRoute = fn => (req, res, next) => fn(req, res, next).catch(next);
+app.post('/api/voice', needLogin, asyncRoute(async (req, res) => {
+  const texte = String(req.body?.text || '').slice(0, 300).trim();
+  if (!texte) return res.status(400).json({ error: 'Phrase vide' });
+  const t0 = process.hrtime.bigint();
+  const by = req.session.user.username;
+  const ordres = [], alertes = [], diffusions = [];
+  const pieceAppareil = PIECES_SON.includes(req.body?.piece) ? req.body.piece : null;
+  const ctx = {
+    codePorte: DOOR_CODE,
+    mesures: live.telemetry || {},
+    etat: live.state || {},
+    session: isObj(req.session.voice) ? req.session.voice : {},   // dialogue en cours (code demandé...)
+    envoyer: (o, { optionnel = false } = {}) => ordres.push({ c: buildVoiceCommand(o), optionnel }),
+    alerte: m => alertes.push(m),
+    diffuser: (piece, message) => diffusions.push({ piece, message }),
+    pieceAppareil,
+    musiques: listeMusiques(),
+  };
+  let r = repondre(texte, ctx);
+  // phrase non comprise par les règles : on demande à OpenAI, si une clé est configurée
+  if (!r.outil && r.intent === 'inconnu' && OPENAI.apiKey) {
+    const llm = await comprendreAvecLLM(texte, OPENAI);
+    if (llm?.outil) r = { phrase: outilsVoix[llm.outil].run(llm.args, ctx), intent: 'llm', outil: llm.outil };
+    else if (llm?.phrase) r = { phrase: llm.phrase, intent: 'llm' };
+  }
+  req.session.voice = ctx.session;
+  for (const m of alertes) { audit(by, 'voice', m); raiseAlert('voice', 'high', m, true); }
+
+  let phrase = r.phrase;
+  if (ordres.length) {
+    const utiles = ordres.filter(o => o.c && !(o.optionnel && moduleMissing(o.c)));
+    const manquant = utiles.map(o => moduleMissing(o.c)).find(Boolean);
+    if (ordres.some(o => !o.c)) phrase = 'Je ne sais pas envoyer cet ordre à la maison.';
+    else if (!live.online) phrase = 'La maison est hors ligne, je ne peux rien commander pour le moment.';
+    else if (manquant) phrase = `Ce module n'est pas installé : ${manquant}.`;
+    else {
+      for (const o of utiles) mqttPublish(T.cmd, { ...o.c, by });
+      // le texte prononcé n'est pas journalisé : il peut contenir le code de la porte
+      audit(by, 'voice', `Voix : ${utiles.map(o => describeVoice(o.c)).join(', ')}`);
+    }
+  }
+  // sons : envoyés en temps réel aux appareils réglés sur la pièce (page /voix)
+  for (const { piece, message } of diffusions) {
+    const salles = piece === 'toutes' ? PIECES_SON.map(p => `piece:${p}`) : [`piece:${piece}`];
+    const appareils = await io.in(salles).fetchSockets();
+    if (!appareils.length) {
+      const nom = piece === 'toutes' ? 'aucune pièce' : `la pièce « ${piece} »`;
+      phrase = `Aucun appareil n'écoute dans ${nom}. Ouvrez la page voix sur le téléphone de cette pièce et choisissez la pièce.`;
+      continue;
+    }
+    io.to(salles).emit('son', message);
+  }
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  res.set('Server-Timing', `voix;dur=${ms.toFixed(1)}`);
+  res.json({ phrase, intent: r.intent, outil: r.outil || null, ms: Math.round(ms * 10) / 10 });
+}));
 
 // --- Alertes ---
 app.get('/api/alerts', needLogin, (req, res) => res.json(q.alerts.all()));
@@ -594,7 +709,14 @@ io.use((socket, next) => {
   socket.join(`sess:${socket.request.sessionID}`);
   next();
 });
-io.on('connection', socket => socket.emit('snapshot', live));
+io.on('connection', socket => {
+  socket.emit('snapshot', live);
+  // page /voix : l'appareil indique sa pièce pour recevoir les sons de cette pièce
+  socket.on('piece', p => {
+    for (const r of socket.rooms) if (r.startsWith('piece:')) socket.leave(r);
+    if (PIECES_SON.includes(p)) socket.join(`piece:${p}`);
+  });
+});
 
 server.listen(HTTP_PORT, () => {
   const scheme = tls ? 'https' : 'http';

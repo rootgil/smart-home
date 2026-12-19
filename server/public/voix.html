@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Assistant vocal · SmartHome</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/css/voix.css">
+</head>
+<body>
+<main>
+  <h1>« Maison, … »</h1>
+  <p class="sub">Appuyez sur le bouton et parlez, ou écrivez la commande. La réponse sort du haut-parleur de cet appareil (PC, téléphone ou enceinte Bluetooth appairée).</p>
+  <div class="piece">
+    <label for="piece">Cet appareil est dans :</label>
+    <select id="piece">
+      <option value="salon">le salon</option><option value="cuisine">la cuisine</option>
+      <option value="chambre">la chambre</option><option value="bureau">le bureau</option>
+      <option value="exterieur">la cour</option>
+    </select>
+    <span id="lecture" class="lecture" hidden></span>
+    <button id="stop" class="send" type="button" hidden>Arrêter le son</button>
+  </div>
+  <button class="mic" id="mic" type="button">Parler</button>
+  <label><input type="checkbox" id="continu"> Écoute continue (commencer chaque phrase par « maison »)</label>
+  <label><input type="checkbox" id="rapide" checked> Réponse rapide (n'attend pas la fin de la reconnaissance)</label>
+  <form id="f"><input id="t" placeholder="ex. allume la lumière du salon" autocomplete="off"><button class="send">Envoyer</button></form>
+  <p class="warn" id="warn" hidden></p>
+  <ol id="log"></ol>
+  <p class="foot"><a href="/app">Retour à l'application</a></p>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/js/sons.js"></script>
+<script src="/js/voix.js"></script>
+</body>
+</html>

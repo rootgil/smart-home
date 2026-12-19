@@ -8,6 +8,7 @@
 //    - MFRC522 (GithubCommunity)
 //    - ESP32Servo (Kevin Harrington)   
 //    - WiFiManager (tzapu), si USE_WIFIMANAGER = 1 dans config.h
+//    - LiquidCrystal I2C (Frank de Brabander), si MOD_ACCES = 1 dans config.h
 //  Carte : "ESP32 Dev Module" (gestionnaire de cartes Espressif ESP32)
 //
 //  Principe : la sécurité (flamme, gaz, intrusion, limites des pompes) est
@@ -34,6 +35,22 @@
 #endif
 #ifndef MOD_COUVERCLE
 #define MOD_COUVERCLE 0
+#endif
+#ifndef MOD_ACCES
+#define MOD_ACCES 0
+#endif
+#if MOD_ACCES
+// Module Accès (v2) : G21/G22 = bus I2C, G16 = servo de la porte, G17 = bouton du portail.
+// Les LED passent sur le PCF8574 0x21 : PIN_LED_* ne sont plus utilisées.
+#include <Wire.h>
+#include "acces.h"
+#define ACCES_PIN_PRIS(p) ((p) == 16 || (p) == 17 || (p) == 21 || (p) == 22)
+#if ACCES_PIN_PRIS(PIN_RELAY_WATER) || ACCES_PIN_PRIS(PIN_RELAY_FAN) || ACCES_PIN_PRIS(PIN_BUZZER) || \
+    ACCES_PIN_PRIS(PIN_US_TRIG) || ACCES_PIN_PRIS(PIN_US_ECHO) || ACCES_PIN_PRIS(PIN_SERVO_BIN) || \
+    ACCES_PIN_PRIS(PIN_PIR) || ACCES_PIN_PRIS(PIN_DHT) || (MOD_PORTAIL && ACCES_PIN_PRIS(PIN_SERVO)) || \
+    (!POMPE_UNIQUE && ACCES_PIN_PRIS(PIN_RELAY_FIRE))
+#error "MOD_ACCES 1 : G16, G17, G21 et G22 sont réservés au module Accès (servo porte, bouton, I2C). Déplacez la broche en conflit (config.h)"
+#endif
 #endif
 // G5 et G18 servent aussi au lecteur RFID (SS et SCK) : ultrason et portail ne peuvent pas cohabiter
 #if MOD_PORTAIL && MOD_POUBELLE && (PIN_US_TRIG == PIN_RFID_SS || PIN_US_ECHO == 18)
@@ -153,6 +170,7 @@ struct Sensors {
 // ---------------------------------------------------------------------
 struct State {
   bool lampSalon = false, lampCuisine = false, lampChambre = false, lampExt = false;
+  bool lampBureau = false;        // LED du bureau : n'existe qu'avec le module Accès (PCF8574)
   bool fan = false, waterPump = false, firePump = false;
   bool gateOpen = false;
   bool binLidOpen = false;
@@ -205,6 +223,13 @@ void relayWrite(int pin, bool on) {
 
 void markDirty() { stateDirty = true; }
 
+// LED : broche directe (câblage actuel) ou PCF8574 (module Accès, MOD_ACCES 1)
+#if MOD_ACCES
+#define LED_OUT(pcf, pin, on) ledSet((pcf), (on))
+#else
+#define LED_OUT(pcf, pin, on) digitalWrite((pin), (on))
+#endif
+
 void publishEvent(const char* type, const char* level, const String& msg,
                   const char* source = "auto") {
   Serial.printf("[EVENT] %s (%s) %s\n", type, level, msg.c_str());
@@ -223,10 +248,13 @@ void publishEvent(const char* type, const char* level, const String& msg,
 // Actionneurs
 // ---------------------------------------------------------------------
 void applyOutputs() {
-  digitalWrite(PIN_LED_SALON,   st.lampSalon);
-  digitalWrite(PIN_LED_CUISINE, st.lampCuisine);
-  digitalWrite(PIN_LED_CHAMBRE, st.lampChambre);
-  digitalWrite(PIN_LED_EXT,     st.lampExt);
+  LED_OUT(LED_SALON,   PIN_LED_SALON,   st.lampSalon);
+  LED_OUT(LED_CUISINE, PIN_LED_CUISINE, st.lampCuisine);
+  LED_OUT(LED_CHAMBRE, PIN_LED_CHAMBRE, st.lampChambre);
+  LED_OUT(LED_EXT,     PIN_LED_EXT,     st.lampExt);
+#if MOD_ACCES
+  ledSet(LED_BUREAU, st.lampBureau);
+#endif
   relayWrite(PIN_RELAY_FAN,   st.fan);
 #if POMPE_UNIQUE
   relayWrite(PIN_RELAY_WATER, st.waterPump || st.firePump);   // même pompe pour les deux
@@ -235,7 +263,11 @@ void applyOutputs() {
   relayWrite(PIN_RELAY_FIRE,  st.firePump);
 #endif
   bool alarm = st.fire || st.gasAlarm || st.intrusion;
+#if MOD_ACCES
+  ledSet(LED_ROUGE, alarm || (millis() < redUntilMs) || accesLedRouge());
+#else
   digitalWrite(PIN_LED_RED, alarm || (millis() < redUntilMs));
+#endif
 }
 
 // ---------------------------------------------------------------------
@@ -483,6 +515,7 @@ void taskSecurity() {
     st.intrusion = true;
     Serial.println("[PIR] ALARME INTRUSION : sirène + toutes les lampes (Acquitter ou scénario Maison pour arrêter)");
     st.lampSalon = st.lampCuisine = st.lampChambre = st.lampExt = true;
+    if (MOD_ACCES) st.lampBureau = true;
     publishEvent("intrusion", "high", "Mouvement détecté maison armée");
     markDirty();
   }
@@ -518,7 +551,7 @@ void taskRfid() {
 
   if (badgeAllowed(uid)) {
     deniedCount = 0;
-    digitalWrite(PIN_LED_GREEN, HIGH);
+    LED_OUT(LED_VERTE, PIN_LED_GREEN, HIGH);
     shortBeep(80, "badge accepté", "badge");
     setGate(true, "badge");
     publishEvent("access_granted", "info", "Accès accordé au badge " + uid, "badge");
@@ -553,8 +586,11 @@ void taskComfort() {
   if (MOD_ECLAIRAGE && !st.intrusion) {
     if (st.autoLights && st.scenario == "home") {
       bool want = darkNow;
-      if (st.lampSalon != want || st.lampCuisine != want || st.lampChambre != want) {
-        st.lampSalon = st.lampCuisine = st.lampChambre = want; markDirty();
+      if (st.lampSalon != want || st.lampCuisine != want || st.lampChambre != want ||
+          (MOD_ACCES && st.lampBureau != want)) {
+        st.lampSalon = st.lampCuisine = st.lampChambre = want;
+        if (MOD_ACCES) st.lampBureau = want;
+        markDirty();
       }
     }
     if (st.autoExt) {
@@ -569,7 +605,11 @@ void taskComfort() {
   }
 
   // LED verte : s'éteint une fois le portail refermé
+#if MOD_ACCES
+  if (!st.gateOpen && !porteEstOuverte()) ledSet(LED_VERTE, false);   // partagée avec la porte du salon
+#else
   if (!st.gateOpen) digitalWrite(PIN_LED_GREEN, LOW);
+#endif
 }
 
 // ---------------------------------------------------------------------
@@ -668,12 +708,12 @@ void taskBin() {
 void applyScenario(const String& name, const char* source) {
   if (name == "away") {
     st.scenario = "away";
-    st.lampSalon = st.lampCuisine = st.lampChambre = false;
+    st.lampSalon = st.lampCuisine = st.lampChambre = st.lampBureau = false;
     st.alarmArmed = true;
     setGate(false, source);
   } else if (name == "night") {
     st.scenario = "night";
-    st.lampSalon = st.lampCuisine = st.lampChambre = false;
+    st.lampSalon = st.lampCuisine = st.lampChambre = st.lampBureau = false;
     st.lampExt = true;
     st.alarmArmed = true;
     setGate(false, source);
@@ -750,6 +790,12 @@ void handleConfig(JsonDocument& d) {
       cfg.badges[cfg.badgeCount++] = v.as<String>();
     }
   }
+#if MOD_ACCES
+  if (d["door_code"].is<const char*>()) {
+    if (accesChangerCode(d["door_code"])) Serial.println("[ACCES] code de la porte changé");
+    else Serial.println("[ACCES] code de la porte refusé (4 à 6 chiffres)");
+  }
+#endif
   saveSettings();
   Serial.printf("[CONFIG] reçue, %d badge(s) autorisé(s)\n", cfg.badgeCount);
 }
@@ -762,6 +808,7 @@ bool* lampByName(const String& n) {
   if (n == "lamp_cuisine") return &st.lampCuisine;
   if (n == "lamp_chambre") return &st.lampChambre;
   if (n == "lamp_ext")     return &st.lampExt;
+  if (n == "lamp_bureau" && MOD_ACCES) return &st.lampBureau;
   return nullptr;
 }
 
@@ -772,6 +819,7 @@ const char* moduleMissing(const String& action, const String& target) {
   if ((target == "water_pump" || target == "water" || action == "water") && !MOD_ARROSAGE) return "arrosage (M8)";
   if (action == "gate" && !MOD_PORTAIL) return "portail (M7)";
   if (action == "bin" && !MOD_COUVERCLE) return "couvercle de poubelle (M9)";
+  if ((action == "door" || target == "lamp_bureau") && !MOD_ACCES) return "accès / porte du salon (v2)";
   return nullptr;
 }
 
@@ -818,6 +866,11 @@ void handleCommand(JsonDocument& d) {
     setBinLid(String(d["value"] | "open") == "open", src);
   } else if (action == "water") {
     setWaterPump(true, src, "Arrosage lancé depuis l'application");
+#if MOD_ACCES
+  } else if (action == "door") {
+    if (String(d["value"] | "") == "open") porteOuvrir("app");
+    else porteFermer("app");
+#endif
   } else if (action == "ack") {
     // acquittement de l'intrusion (incendie et gaz restent tant que le danger existe)
     if (st.intrusion) {
@@ -868,6 +921,10 @@ void publishState() {
   d["gate"] = st.gateOpen ? "open" : "closed";
   d["bin_lid"] = st.binLidOpen ? "open" : "closed";
   d["buzzer"] = st.buzzer;
+#if MOD_ACCES
+  d["lamp_bureau"] = st.lampBureau;
+  d["door"] = porteEtat();         // fermee | ouverte | bloquee | urgence
+#endif
   JsonObject m = d["modes"].to<JsonObject>();
   m["lights"] = st.autoLights ? "auto" : "manual";
   m["ext"]    = st.autoExt    ? "auto" : "manual";
@@ -884,7 +941,8 @@ void publishState() {
   mo["intrusion"] = (bool)MOD_INTRUSION; mo["portail"] = (bool)MOD_PORTAIL;
   mo["arrosage"] = (bool)MOD_ARROSAGE;   mo["poubelle"] = (bool)MOD_POUBELLE;
   mo["couvercle"] = (bool)MOD_COUVERCLE;
-  char buf[640];
+  mo["acces"] = (bool)MOD_ACCES;
+  char buf[768];
   size_t n = serializeJson(d, buf);
   mqtt.publish(T_STATE, (const uint8_t*)buf, n, true);   // message conservé
   stateDirty = false;
@@ -1040,6 +1098,9 @@ void printTableau() {
   if (MOD_INTRUSION) Serial.printf(" | PIR %s, %s%s", s.motion ? "mouvement" : "calme",
                                    st.alarmArmed ? "armé" : "désarmé", st.intrusion ? " ALARME" : "");
   if (MOD_PORTAIL)   Serial.printf(" | portail %s", st.gateOpen ? "ouvert" : "fermé");
+#if MOD_ACCES
+  Serial.printf(" | porte salon %s | bureau %d", porteEtat(), st.lampBureau);
+#endif
   if (MOD_ARROSAGE) {
     if (CAPTEUR_SOL) Serial.printf(" | sol %d%% (brut %d)", s.soil, analogRead(PIN_SOIL));
     Serial.printf(" | pompe arrosage %s", st.waterPump ? "ON" : "off");
@@ -1064,6 +1125,18 @@ void printTableau() {
 }
 
 // ---------------------------------------------------------------------
+// Fonctions demandées par le module Accès (acces.h)
+// ---------------------------------------------------------------------
+#if MOD_ACCES
+void accesEvenement(const char* type, const char* msg) {
+  publishEvent(type, strcmp(type, "access_attempt") == 0 ? "high" : "info", msg, "auto");
+}
+void accesEtatChange() { markDirty(); }
+void portailOuvrirDepuis(const char* source) { setGate(true, source); }   // sans effet si MOD_PORTAIL 0
+void sireneBip(uint16_t ms) { shortBeep(ms, "porte du salon", "auto"); }
+#endif
+
+// ---------------------------------------------------------------------
 // setup / loop
 // ---------------------------------------------------------------------
 void setup() {
@@ -1072,9 +1145,14 @@ void setup() {
   Serial.println("\n=== SmartHome ESP32 ===");
   bootMs = millis();
 
+#if MOD_ACCES
+  // LED sur le PCF8574 : G2, G12, G16, G17, G21, G22 ne sont plus des sorties LED
+  int outs[] = {PIN_BUZZER, PIN_US_TRIG, PIN_RELAY_FAN, PIN_RELAY_WATER};
+#else
   int outs[] = {PIN_LED_SALON, PIN_LED_CUISINE, PIN_LED_CHAMBRE, PIN_LED_EXT,
                 PIN_LED_GREEN, PIN_LED_RED, PIN_BUZZER, PIN_US_TRIG,
                 PIN_RELAY_FAN, PIN_RELAY_WATER};
+#endif
   for (int p : outs) pinMode(p, OUTPUT);
   // relais au repos dès le démarrage
   relayWrite(PIN_RELAY_FAN, false);
@@ -1084,6 +1162,10 @@ void setup() {
   relayWrite(PIN_RELAY_FIRE, false);
 #endif
 
+#if MOD_ACCES
+  Wire.begin(21, 22, 100000);      // bus I2C : LCD 0x27, clavier 0x20, LED 0x21
+  accesSetup();                    // LED éteintes, porte fermée, code lu en mémoire
+#endif
   pinMode(PIN_FLAME, INPUT);       // GPIO 39 : pas de résistance interne
   pinMode(PIN_LDR, INPUT);         // GPIO 34 : entrée seule (module DO ou LDR)
   pinMode(PIN_PIR, INPUT);
@@ -1095,6 +1177,7 @@ void setup() {
   Serial.printf("  M6 intrusion %s | M7 portail %s | M8 arrosage %s | M9 poubelle %s | Wi-Fi %s\n",
     MOD_INTRUSION ? "OUI" : "non", MOD_PORTAIL ? "OUI" : "non", MOD_ARROSAGE ? "OUI" : "non",
     MOD_POUBELLE ? "OUI" : "non", MOD_WIFI ? "OUI" : "non");
+  Serial.printf("  Accès v2 (clavier, LCD, porte du salon) %s\n", MOD_ACCES ? "OUI" : "non");
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);  // mesure de 0 à ~3,3 V
 
@@ -1177,6 +1260,10 @@ void loop() {
     setGate(false, "auto");
   }
 
+#if MOD_ACCES
+  accesUrgence(st.fire);           // incendie : porte ouverte et clavier ignoré, refermable ensuite
+  accesLoop();
+#endif
   applyOutputs();
   updateBuzzer();
 

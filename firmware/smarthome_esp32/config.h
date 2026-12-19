@@ -68,6 +68,11 @@
 #define MOD_POUBELLE   1   // M9 : HC-SR04
 #define MOD_COUVERCLE  1   // M9 bis : servo du couvercle de la poubelle (bouton de l'application)
 #define MOD_WIFI       1   // M10 : 0 = maison autonome, sans Wi-Fi ni serveur
+// v2 « Accès » (acces.h) : clavier à code + écran LCD + serrure à servo de la porte du salon,
+// bouton du portail, et les 7 LED déplacées sur un PCF8574 (bus I2C sur G21 / G22).
+//   0 = câblage actuel inchangé (LED directement sur G16, G17, G21, G22, G2, G12)
+//   1 = câblage v2 : voir firmware/INTEGRATION.md avant de passer à 1
+#define MOD_ACCES      0
 
 // Affiche toutes les 5 s les mesures des modules actifs dans le moniteur série
 #define SERIAL_TABLEAU 1

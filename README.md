@@ -12,8 +12,10 @@ SmartHome/
 ├── docs/CHARTE.md            identité visuelle
 ├── landing/                 site vitrine statique : index.html (services), demo.html (démonstration)
 ├── firmware/
+│   ├── INTEGRATION.md        câblage du module Accès (v2) et passage à MOD_ACCES 1
 │   ├── smarthome_esp32/      programme final de l'ESP32
 │   │   ├── config.h          Wi-Fi, IP du serveur, identifiants MQTT, brochage, seuils
+│   │   ├── acces.h           module Accès v2 (clavier, LCD, porte du salon, LED sur PCF8574)
 │   │   └── smarthome_esp32.ino
 │   └── test_composants/      test de chaque composant (menu série)
 │       ├── config.h          copie du config.h principal
@@ -22,6 +24,8 @@ SmartHome/
     ├── server.js             broker MQTT + API + temps réel
     ├── db.js                 base SQLite (créée au premier démarrage)
     ├── simulator.js          fausse maison pour tester sans la maquette
+    ├── voice/                assistant vocal : intents.js (comprendre), tools.js (agir), assistant.js, llm.js (OpenAI)
+    ├── sons/                 vos musiques pour l'assistant (mp3, ogg, m4a, wav), à créer
     ├── .env                  configuration locale : mot de passe admin... (jamais partagé)
     ├── .env.example          modèle commenté de .env
     ├── secrets.json          secrets générés au premier démarrage (jamais partagé)
@@ -69,6 +73,8 @@ Options, à mettre dans `server/.env` ou dans le terminal (le terminal est prior
 | `SESSION_SECRET`, `MQTT_DEVICE_PASSWORD`, `MQTT_SIMULATOR_PASSWORD` | remplacent les valeurs de `secrets.json` |
 | `SECRETS_FILE`, `DB_FILE` | emplacement du fichier de secrets et de la base |
 | `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` | alertes sur Telegram |
+| `DOOR_CODE` | code de la porte du salon (4 à 6 chiffres) : clavier + assistant vocal, module Accès |
+| `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_TIMEOUT_MS` | assistant vocal : OpenAI comprend les phrases que les règles ne comprennent pas (facultatif, 4 000 ms max par défaut) |
 
 Tests automatiques (sécurité MQTT, mots de passe, sessions, CSRF, force brute…) :
 
@@ -95,7 +101,7 @@ N'utilisez pas le simulateur et l'ESP32 en même temps.
 ## 3. ESP32
 
 1. IDE Arduino : ajoutez le gestionnaire de cartes Espressif (Préférences, URL `https://espressif.github.io/arduino-esp32/package_esp32_index.json`), installez « esp32 », choisissez la carte « ESP32 Dev Module ».
-2. Installez les bibliothèques : PubSubClient, ArduinoJson (version 7), DHT sensor library + Adafruit Unified Sensor, MFRC522, ESP32Servo, WiFiManager (tzapu).
+2. Installez les bibliothèques : PubSubClient, ArduinoJson (version 7), DHT sensor library + Adafruit Unified Sensor, MFRC522, ESP32Servo, WiFiManager (tzapu). Avec le module Accès (`MOD_ACCES 1`) : LiquidCrystal I2C (Frank de Brabander) en plus.
 3. Téléversez d'abord `test_composants` et validez chaque composant (moniteur série 115 200 bauds). Notez :
    - l'identifiant de chaque badge (menu 8), à ajouter dans Réglages > Badges ;
    - les valeurs brutes du capteur de sol à l'air et dans l'eau, à reporter dans `SOIL_RAW_DRY` et `SOIL_RAW_WET` ;
@@ -122,6 +128,8 @@ La maison se monte et se teste une fonction à la fois (ordre du fichier de suiv
 3. Dans `smarthome_esp32/config.h`, passer le module à `1` (`MOD_ECLAIRAGE`, `MOD_CLIMAT`, `MOD_GAZ`, `MOD_INCENDIE`, `MOD_INTRUSION`, `MOD_PORTAIL`, `MOD_ARROSAGE`, `MOD_POUBELLE`) et téléverser le programme final.
 4. Vérifier dans le moniteur série (ligne `[TABLEAU]` toutes les 5 s) puis dans l'application.
 
+Module Accès (v2, `MOD_ACCES`) : clavier à code, écran LCD et serrure de la porte du salon, bouton du portail, LED déplacées sur un PCF8574. Laissé à `0`, le firmware fonctionne exactement comme avant. Câblage et passage à `1` : `firmware/INTEGRATION.md`.
+
 Un module à `0` n'est pas lu (pas de fausse alarme sur une broche en l'air), n'envoie pas de mesure et apparaît **« Non installé »** dans l'application ; le serveur refuse ses commandes (erreur 409). `MOD_WIFI 0` fait tourner la maison seule, sans serveur.
 
 ## Page Pilotage (bêta)
@@ -130,6 +138,62 @@ Menu **Pilotage** de l'application :
 
 - **Lampes** : une tuile par lampe (salon, cuisine, chambre, cour) et un interrupteur *Toutes les lampes* (route `POST /api/lamps`, relayée en 4 commandes `set`). Nécessite `MOD_ECLAIRAGE 1`. Une commande passe l'éclairage en mode manuel.
 - **Poubelle** : bouton *Ouvrir* / *Fermer* du couvercle (commande `{ "action": "bin", "value": "open" | "close" }`), refermeture automatique après 10 s. Nécessite `MOD_COUVERCLE 1` ; servo sur G13 (`PIN_SERVO_BIN`), angles `BIN_LID_*` dans `config.h`. G13 est aussi la broche du portail : les deux modules ne peuvent pas être actifs ensemble sur G13.
+
+## Assistant vocal (« petit Alexa »)
+
+Page **`/voix`** du serveur (ex. `http://IP_DE_L_ORDINATEUR:3000/voix`), après connexion dans l'application. On parle (ou on écrit), le serveur comprend la phrase (`server/voice/`), valide l'ordre comme ceux de l'application puis l'envoie à l'ESP32. Exemples : « allume la lumière du salon », « bonne nuit », « ouvre le portail », « quelle est la température ».
+
+- Reconnaissance et voix : celles du navigateur (Google Chrome conseillé, Internet nécessaire).
+- Porte du salon (module Accès, `MOD_ACCES 1`) : « ouvre la porte », puis le code. Le code se règle dans `server/.env` : `DOOR_CODE=4821` (4 à 6 chiffres). Le même code est envoyé au clavier de la porte. Sans `DOOR_CODE`, la porte ne s'ouvre pas à la voix. Après 3 codes faux : alerte et 30 s de blocage. Le code prononcé n'est jamais écrit dans le journal.
+- Ajouter une commande : un outil dans `server/voice/tools.js`, une règle dans `intents.js`, le lien dans `assistant.js`, une phrase dans `test/voice.test.js`, puis `npm test`.
+
+### Sons et musique dans une pièce
+
+Sur chaque téléphone (ou PC) qui sert d'enceinte, ouvrir `/voix` et choisir sa pièce (« Cet appareil est dans : la chambre »). Ensuite, depuis n'importe quel appareil :
+
+- « mets de la pluie dans la chambre », « joue les vagues », « lance une berceuse », « mets un réveil dans la chambre », « du bruit blanc partout » : ambiances générées par le téléphone lui-même, sans fichier ni Internet.
+- « mets de la musique dans la chambre » : lit au hasard les fichiers déposés dans **`server/sons/`** (mp3, ogg, m4a, wav). « mets la musique afrobeat » cherche un fichier dont le nom contient « afrobeat ».
+- « arrête la musique », « stop », « monte le son », « baisse le son dans la chambre ».
+
+Sans pièce dans la phrase, le son est joué dans la pièce de l'appareil qui parle. Un navigateur ne joue du son qu'après un premier geste : touchez une fois la page (bouton Parler ou choix de la pièce) sur le téléphone enceinte. Gardez son écran allumé.
+
+### Rapidité
+
+Chaque réponse affiche ses temps : « écoute » (reconnaissance de la parole) et « serveur » (aller-retour complet). Mesuré par les tests : le serveur répond en 2 ms en médiane (règles locales).
+
+- **Réponse rapide** (case cochée par défaut) : la page n'attend pas que la reconnaissance valide la phrase (souvent 0,5 à 1 s) ; dès que le texte ne bouge plus pendant 0,45 s, il part. Décochez-la si des phrases sont coupées.
+- Les phrases connues sont comprises sur le serveur, sans Internet. Seules les phrases inconnues partent chez OpenAI (1 à 2 s de plus, 4 s maximum : `OPENAI_TIMEOUT_MS`).
+- Le temps restant vient surtout de la reconnaissance vocale de Chrome (envoyée chez Google) : un bon Wi-Fi compte plus que le PC.
+
+### OpenAI (facultatif)
+
+Sans clé, l'assistant comprend les phrases prévues par les règles (`intents.js`). Avec une clé, les phrases qu'il ne comprend pas (« il fait trop sombre ici ») sont envoyées à OpenAI, qui choisit l'outil à utiliser.
+
+Dans `server/.env` (jamais publié, déjà exclu de Git) :
+
+```ini
+OPENAI_API_KEY=sk-...
+# facultatif, modèle par défaut : gpt-6-luna
+OPENAI_MODEL=gpt-6-luna
+```
+
+Puis redémarrer le serveur : la console affiche « phrases non comprises envoyées à OpenAI ».
+
+- La clé reste sur le serveur : le téléphone et le navigateur n'appellent jamais OpenAI, ils appellent `/api/voice`.
+- Le modèle ne peut qu'appeler les outils de `tools.js`, avec des arguments vérifiés ; les ordres passent par les mêmes contrôles que l'application. La porte demande toujours le code.
+- Seules les phrases non comprises partent chez OpenAI (texte uniquement, pas le son). Les phrases avec le code de la porte sont traitées par les règles et ne partent pas.
+- Sans Internet ou si OpenAI ne répond pas en 4 s, l'assistant répond « Je n'ai pas compris ».
+
+### Le téléphone comme micro et haut-parleur
+
+Chaque téléphone qui ouvre la page `/voix` devient un assistant : il écoute avec son micro et répond avec son haut-parleur. Plusieurs téléphones peuvent être utilisés en même temps.
+
+Le navigateur n'autorise le micro qu'en **HTTPS** (ou sur le PC du serveur lui-même). Deux façons :
+
+1. **Propre (Android et iPhone)** : activer HTTPS, voir [SECURITY.md § 6.2](SECURITY.md) (mkcert), puis installer le certificat racine de mkcert sur chaque téléphone. Adresse : `https://IP_DE_L_ORDINATEUR:3000/voix`.
+2. **Test rapide (Android, Chrome)** : ouvrir `chrome://flags`, chercher *Insecure origins treated as secure*, y mettre `http://IP_DE_L_ORDINATEUR:3000`, *Enabled*, puis *Relaunch*.
+
+Sans micro, la page reste utilisable en écrivant la commande. L'écoute continue s'arrête quand l'écran du téléphone s'éteint. Sur iPhone, la dictée doit être activée (Réglages > Général > Clavier).
 
 ## Sujets MQTT
 
