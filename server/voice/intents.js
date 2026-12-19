@@ -39,14 +39,14 @@ const SONS = {
   "bruit blanc": "bruit_blanc", berceuse: "berceuse", reveil: "reveil", sonnerie: "reveil", alarme: "reveil",
   musique: "musique", chanson: "musique", radio: "musique",
 };
-const MOTS_SON = /\b(musique|son|sons|ambiance|bruit blanc|pluie|orage|vagues|mer|ocean|berceuse|sonnerie|reveil|chanson|radio)\b/;
+const MOTS_SON = /\b(musiques?|son|sons|ambiance|bruit blanc|pluie|orage|vagues|mer|ocean|berceuse|sonnerie|reveil|chansons?|radio)\b/;
 function trouverSon(t) {
   for (const [mot, son] of Object.entries(SONS)) if (new RegExp(`\\b${mot}\\b`).test(t)) return son;
   return "musique";
 }
 // titre demandé : ce qui suit « musique » / « chanson » (ex. « mets la musique afrobeat dans la chambre »)
 function trouverTitre(t) {
-  const m = t.match(/\b(?:musique|chanson)\b(.*)$/);
+  const m = t.match(/\b(?:musiques?|chansons?)\b(.*)$/);
   if (!m) return null;
   const titre = (" " + m[1]).replace(/\s(dans|au|a la|sur|partout)\b.*$/, "").replace(/^\s*(de |du |des |d )/, "").trim();
   return titre || null;
@@ -57,6 +57,7 @@ const FERMER = /\b(ferme|fermer|fermez|verrouille|verrouiller)\b/;
 
 // Ordre important : les règles les plus précises d'abord.
 const REGLES = [
+  { intent: "nom", test: (t) => /\b(comment tu t appelles|tu t appelles comment|c est quoi ton nom|quel est ton nom|qui es tu|t es qui)\b/.test(t) },
   { intent: "aide", test: (t) => /\b(aide|que sais tu faire|qu est ce que tu sais faire|tu sais faire quoi)\b/.test(t) },
   { intent: "acquitter_alarme", test: (t) => /\b(arrete|stop|coupe|acquitte)\b.*\b(alarme|sirene)\b/.test(t) },
 
@@ -72,6 +73,8 @@ const REGLES = [
 
   { intent: "son_arreter",
     test: (t) => /^(stop|silence|chut)$/.test(t) || (/\b(arrete|stop|coupe|eteins|eteint)\b/.test(t) && MOTS_SON.test(t)) },
+  { intent: "son_suivant",
+    test: (t) => /^(la |au )?suivante?$/.test(t) || /\b(musique|chanson|morceau|titre) suivante?\b/.test(t) || /\b(prochaine?|change de|passe a la) (musique|chanson|morceau|titre|suivante)\b/.test(t) },
   { intent: "son_volume", slots: (t) => ({ sens: /\b(moins fort|baisse|diminue|plus bas)\b/.test(t) ? "moins" : "plus" }),
     test: (t) => /\b(plus fort|moins fort|monte le son|baisse le son|augmente le son|diminue le son|volume|plus bas)\b/.test(t) },
   { intent: "son_jouer", slots: (t) => ({ son: trouverSon(t), titre: trouverTitre(t) }),
@@ -89,8 +92,15 @@ const REGLES = [
   { intent: "etat_maison", test: (t) => /\b(etat de la maison|tout va bien|resume|bilan|statut)\b/.test(t) },
 ];
 
+// Mot d'éveil : « Kora » (et ce que la reconnaissance vocale en fait : cora, korah, quora…) ou « maison ».
+// Retiré en tête de phrase : « Kora, allume le salon » = « allume le salon ».
+const EVEIL = /^(?:(?:ok|hey|he|eh|dis|bonjour)\s+)?(?:kora|korah|cora|corah|corra|quora|kaura|caura|maison)(?:\s+|$)/;
+
 function comprendre(texte) {
-  const t = normaliser(texte);
+  let t = normaliser(texte);
+  const sansEveil = t.replace(EVEIL, "");
+  if (sansEveil && sansEveil !== t) t = sansEveil;
+  else if (!sansEveil && t) return { intent: "eveil", texte: t };   // « Kora » seul
   if (!t) return { intent: "inconnu", texte: t };
   const code = extraireCode(t);
   for (const r of REGLES) {
@@ -104,4 +114,30 @@ function comprendre(texte) {
   return { intent: "inconnu", texte: t };
 }
 
-export { comprendre, normaliser, extraireCode };
+// Découpe « allume le salon, puis mets de la musique » en ordres séparés (le texte d'origine est gardé).
+const SEPARATEURS = /\s*[,;.!?]+(?:\s+|$)|\s+(?:et puis|et ensuite|et|puis|ensuite)\s+/i;
+const POLITESSE = /^(bonjour|salut|merci|s il (te|vous) plait|stp|svp|ok|d accord|alors|euh)$/;
+const MOT_CODE = /^(\d+|le|code|est|c|avec)$/;
+function decouper(texte) {
+  const morceaux = [];
+  for (const brut of String(texte).split(SEPARATEURS)) {
+    const m = brut.trim().replace(/^(et|puis|ensuite|alors)\s+/i, "");
+    const n = normaliser(m);
+    if (!n || POLITESSE.test(n)) continue;
+    // « ouvre la porte, 4821 » : le code reste avec son ordre
+    if (morceaux.length && n.split(" ").every((mot) => MOT_CODE.test(mot) || CHIFFRES[mot] !== undefined)) morceaux[morceaux.length - 1] += " " + m;
+    else morceaux.push(m);
+  }
+  return morceaux.length ? morceaux : [String(texte)];
+}
+
+// Vrai si la phrase peut contenir le code de la porte, même mal reconnu : elle ne doit alors
+// ni partir chez OpenAI, ni être gardée dans le contexte de la conversation.
+const NOMBRE = /\d|\b(zero|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|cents?|mille)\b/;
+function peutContenirCode(texte, codeAttendu = false) {
+  const t = normaliser(texte);
+  if (extraireCode(t)) return true;
+  return NOMBRE.test(t) && (codeAttendu || /\b(porte|code)\b/.test(t) || t.split(" ").filter((m) => NOMBRE.test(m)).length >= 3);
+}
+
+export { comprendre, normaliser, extraireCode, trouverPiece, decouper, peutContenirCode, ALLUMER, ETEINDRE, OUVRIR, FERMER, EVEIL };

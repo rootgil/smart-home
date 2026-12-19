@@ -16,7 +16,6 @@
 .reglages { grid-area: reglages; align-self: start; }
 .voix-chat { grid-area: chat; display: flex; flex-direction: column; min-height: 0; }
 .voix-chat .chat { flex: 1; min-height: 0; max-height: none; }
-.voix-chat .empty { flex: 1; justify-content: center; }
 .voix-main > p { margin: 0; }
 @media (min-width: 901px) and (max-height: 800px) {   /* écran de portable : on garde tout visible */
   .voix .aide { display: none; }
@@ -70,10 +69,13 @@
 
 /* Conversation : la plus récente en bas, comme une messagerie */
 .son { display: flex; align-items: center; gap: 8px; }
-.chat { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column-reverse; gap: 8px; overflow: auto; }
+.chat { list-style: none; padding: 0 8px 0 0; margin: 0; display: flex; flex-direction: column-reverse; gap: 8px; overflow: hidden auto; }
 .chat li { max-width: min(85%, 760px); padding: 9px 13px; border-radius: var(--r); font-size: 14px; animation: fade .25s var(--ease) both; overflow-wrap: anywhere; }
 .chat li.moi { align-self: flex-end; background: var(--panel-3); }
 .chat li.maison { align-self: flex-start; border: 1px solid var(--line); background: var(--panel-2); }
+.chat .guide p { margin: 0 0 4px; }
+.chat .guide ul { list-style: none; margin: 0; padding: 0; }
+.chat .guide li { max-width: none; padding: 2px 0; font-size: 13px; color: var(--mute); animation: none; }
 .chat li small { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11px; color: var(--mute); }
 
 /* ---------- Téléphone : plein écran façon application ---------- */
@@ -91,7 +93,6 @@
   .voix-chat { order: 1; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 14px; }
   .voix-chat .card-head { margin-bottom: 6px; }
   .voix-chat .chat { flex: 1; max-height: none; min-height: 0; }
-  .voix-chat .empty { flex: 1; justify-content: center; padding: 12px; }
   .voix-main { order: 2; flex: none; background: transparent; border: 0; padding: 0; gap: 12px; }
   .mic { width: 112px; height: 112px; margin: 4px auto 2px; }
   .ask .input { min-height: 46px; }
@@ -117,3 +118,8 @@
 .widget .widget-head .brand { padding: 0; font-size: 13px; letter-spacing: .06em; font-weight: 600; }
 .widget .widget-head .logo { width: 22px; height: 22px; }
 .widget .main.voix { flex: 1; height: auto; min-height: 0; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+
+/* Nom de l'assistante (Kora) */
+.kora-sub { margin: 4px 0 0; }
+.widget .widget-head .brand span:first-of-type { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.widget-sub { color: var(--mute); font-size: 12px; font-weight: 500; letter-spacing: 0; }

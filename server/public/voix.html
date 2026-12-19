@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="SmartHome">
   <meta name="referrer" content="same-origin">
-  <title>Assistant vocal · SmartHome</title>
+  <title>Kora · SmartHome</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon.svg">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -30,7 +30,7 @@
         <a class="nav-item" href="/app#alerts"><i data-icon="bell"></i><span>Alarmes</span></a>
         <a class="nav-item" href="/app#history"><i data-icon="chart"></i><span>Historique</span></a>
         <a class="nav-item" href="/app#settings"><i data-icon="cog"></i><span>Réglages</span></a>
-        <a class="nav-item" href="/voix" aria-current="page"><i data-icon="mic"></i><span>Assistant vocal</span></a>
+        <a class="nav-item" href="/voix" aria-current="page"><i data-icon="mic"></i><span>Kora</span></a>
       </nav>
       <div class="side-foot">
         <div class="who"><div class="avatar" data-avatar>?</div>
@@ -51,13 +51,13 @@
     </header>
 
     <header class="widget-head">
-      <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>Assistant vocal</span></div>
+      <div class="brand"><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><span>Kora</span><span class="widget-sub">assistante vocale</span></div>
       <button class="btn sm icon-only ghost" id="fermer" type="button" aria-label="Fermer l'assistant"><i data-icon="x"></i></button>
     </header>
 
     <main class="main voix">
       <div class="page-head">
-        <div><div class="label">Assistant vocal</div><h1>« Maison, … »</h1></div>
+        <div><div class="label">Assistante vocale</div><h1>Kora</h1><p class="mute small kora-sub">Dites « Kora, allume la lumière du salon ».</p></div>
       </div>
 
       <p class="notice" id="warn" role="alert" hidden></p>
@@ -69,12 +69,8 @@
             <span class="resume"><i data-icon="sliders" class="sm plier"></i></span>
           </summary>
           <label class="row opt">
-            <div class="lhs"><i data-icon="activity"></i><span><span class="name">Écoute continue</span><span class="sub">commencer chaque phrase par « maison »</span></span></div>
+            <div class="lhs"><i data-icon="activity"></i><span><span class="name">Écoute continue</span><span class="sub">commencer chaque phrase par « Kora »</span></span></div>
             <input type="checkbox" id="continu">
-          </label>
-          <label class="row opt">
-            <div class="lhs"><i data-icon="clock"></i><span><span class="name">Réponse rapide</span><span class="sub">n'attend pas la fin de la reconnaissance</span></span></div>
-            <input type="checkbox" id="rapide" checked>
           </label>
         </details>
 
@@ -83,8 +79,17 @@
             <span class="label"><i data-icon="list"></i>Conversation</span>
             <span class="son"><span id="lecture" class="chip accent" hidden></span><button id="stop" class="btn sm" type="button" hidden>Arrêter</button></span>
           </div>
-          <ol id="log" class="chat" aria-live="polite"></ol>
-          <div class="empty" id="vide"><i data-icon="mic"></i>Touchez le micro et dites par exemple<br>« allume la lumière du salon ».</div>
+          <ol id="log" class="chat" aria-live="polite">
+            <li class="maison guide">
+              <p>Bonjour, je suis Kora. Dites par exemple :</p>
+              <ul>
+                <li>« allume la lumière du salon »</li>
+                <li>« quelle est la température ? »</li>
+                <li>« mets de la musique »</li>
+                <li>« bonne nuit »</li>
+              </ul>
+            </li>
+          </ol>
         </section>
 
         <section class="card voix-main" aria-label="Commande">

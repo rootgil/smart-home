@@ -1,7 +1,7 @@
 // Assistant vocal : compréhension des phrases et ordres produits (sans serveur, sans micro).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { repondre } from '../voice/assistant.js';
+import { repondre, planifier } from '../voice/assistant.js';
 
 function nouveauCtx(extra = {}) {
   const ordres = [], alertes = [], sons = [];
@@ -121,4 +121,98 @@ test('sons : musique sans titre = tous les fichiers ; titre inconnu = rien ; san
   ctx = nouveauCtx({ musiques: [] });
   assert.match(repondre('mets de la musique', ctx).phrase, /berceuse/);
   assert.equal(ctx.sons[0].son, 'berceuse');
+});
+
+test('nom « Kora » : mot d\'éveil retiré (variantes de la reconnaissance), « maison » accepté, nom donné', () => {
+  for (const phrase of ['Kora, allume la lumière du salon', 'Cora allume la lumière du salon', 'corá, allume la lumière du salon',
+    'ok Kora allume la lumière du salon', 'Korah allume la lumière du salon', 'Maison, allume la lumière du salon']) {
+    const ctx = nouveauCtx();
+    const r = repondre(phrase, ctx);
+    assert.equal(r.outil, 'allumer_lumiere', phrase);
+    assert.deepEqual(r.args, { piece: 'salon', on: true }, phrase);
+  }
+  assert.match(repondre('Kora', nouveauCtx()).phrase, /écoute/);
+  assert.match(repondre('comment tu t\'appelles ?', nouveauCtx()).phrase, /Kora/);
+  assert.match(repondre('Kora, aide', nouveauCtx()).phrase, /^Je suis Kora/);
+  // « maison » au milieu d'une phrase n'est pas un mot d'éveil
+  assert.equal(repondre('bonjour la maison', nouveauCtx()).intent, 'scenario');
+});
+
+// --- plusieurs ordres dans une phrase, et suite d'une question ---
+const set = (target, value) => ({ action: 'set', target, value });
+const multiples = [
+  ['allume la lumière du salon et mets de la musique', [set('lamp_salon', true)], 1],
+  ['Kora, allume la lumière du salon, puis lance l\'arrosage.', [set('lamp_salon', true), set('water_pump', true)], 0],
+  ['éteins la lumière du salon et de la cuisine', [set('lamp_salon', false), set('lamp_cuisine', false)], 0],
+  ['éteins la lumière du salon et allume la chambre', [set('lamp_salon', false), set('lamp_chambre', true)], 0],
+  ['Allume le ventilateur, s\'il te plaît.', [set('fan', true)], 0],
+  ['Ouvre la porte, 1234.', [{ action: 'door', value: 'open' }], 0],
+  ['ouvre la porte, code 1 2 3 4, et allume la lumière du salon', [{ action: 'door', value: 'open' }, set('lamp_salon', true)], 0],
+];
+for (const [phrase, ordres, sons] of multiples) {
+  test(`plusieurs ordres : « ${phrase} »`, () => {
+    const ctx = nouveauCtx();
+    repondre(phrase, ctx);
+    assert.deepEqual(ctx.ordres, ordres);
+    assert.equal(ctx.sons.length, sons);
+  });
+}
+
+test('plusieurs ordres : la question est posée en dernier et garde son attente', () => {
+  const ctx = nouveauCtx();
+  assert.match(repondre('ouvre la porte et allume la lumière du salon', ctx).phrase, /^J'allume.*code de la porte \?$/);
+  repondre('1234', ctx);
+  assert.deepEqual(ctx.ordres.at(-1), { action: 'door', value: 'open' });
+});
+
+test('plusieurs ordres : la partie non comprise est annoncée, le reste est fait', () => {
+  const ctx = nouveauCtx();
+  assert.match(repondre('allume le ventilateur et danse la samba', ctx).phrase, /Ventilateur allumé\..*pas compris « danse la samba »/);
+  assert.equal(ctx.ordres.length, 1);
+});
+
+test('suite de « Dans quelle pièce ? » : la pièce seule suffit, une seule fois', () => {
+  const ctx = nouveauCtx();
+  assert.match(repondre('éteins la lumière', ctx).phrase, /quelle pièce/);
+  repondre('la cuisine et la chambre', ctx);
+  assert.deepEqual(ctx.ordres, [set('lamp_cuisine', false), set('lamp_chambre', false)]);
+  assert.match(repondre('salon', ctx).phrase, /pas compris/);
+});
+
+test('code de la porte : toute phrase qui peut en contenir un est marquée sensible', () => {
+  const sensible = (phrase, attente = null) => planifier(phrase, nouveauCtx({ session: { attente } })).sensible;
+  for (const p of ['ouvre la porte code 1 2 3 4', '4821', 'quatre huit deux un', 'ouvre la porte vingt-deux trente-quatre', 'il fait sombre et 4821'])
+    assert.equal(sensible(p), true, p);
+  assert.equal(sensible('euh quarante-huit', 'porte_ouvrir'), true);
+  for (const p of ['il fait trop sombre ici', 'ouvre la porte', 'mets une berceuse et une lampe']) assert.equal(sensible(p), false, p);
+});
+
+test('« Kora, Kora » : un simple appel, pas d\'erreur', () => {
+  assert.match(repondre('Kora, Kora !', nouveauCtx()).phrase, /^Oui \?/);
+});
+
+const disques = ['Didi B, Davido - PARTY.mp3', 'Davido - Fall.mp3', 'Fally Ipupa - Amore.mp3', 'Le Grand Départ.mp3'];
+test('artiste : toutes ses chansons, et seulement les siennes', () => {
+  for (const phrase of ['mets la musique Davido', 'mets les chansons de Davido', 'joue toutes les musiques de davido']) {
+    const ctx = nouveauCtx({ musiques: disques });
+    assert.match(repondre(phrase, ctx).phrase, /^Je mets 2 chansons : davido\.$/, phrase);
+    assert.deepEqual(ctx.sons[0].fichiers.sort(), ['Davido - Fall.mp3', 'Didi B, Davido - PARTY.mp3'], phrase);
+  }
+  // une seule chanson : son nom est annoncé ; « art » ne trouve ni « PARTY » ni « Départ »
+  const ctx = nouveauCtx({ musiques: disques });
+  assert.equal(repondre('mets la chanson party', ctx).phrase, 'Je mets didi b davido party.');
+  assert.match(repondre('mets la musique art', ctx).phrase, /ne trouve pas/);
+});
+
+test('chanson suivante : demandée à la page, avec de quoi continuer quand la liste est finie', () => {
+  for (const phrase of ['chanson suivante', 'passe à la chanson suivante', 'mets la musique suivante', 'suivante', 'change de musique', 'Kora, la prochaine chanson']) {
+    const ctx = nouveauCtx({ musiques: disques });
+    assert.equal(repondre(phrase, ctx).outil, 'chanson_suivante', phrase);
+    assert.equal(ctx.sons.length, 1);
+    assert.equal(ctx.sons[0].type, 'suivant');
+    assert.deepEqual([...ctx.sons[0].fichiers].sort(), [...disques].sort());
+  }
+  const vide = nouveauCtx({ musiques: [] });
+  assert.match(repondre('chanson suivante', vide).phrase, /pas encore de musique/);
+  assert.equal(vide.sons.length, 0);
 });

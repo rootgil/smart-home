@@ -11,14 +11,14 @@ function ouvrir() {
   if (!panel.firstElementChild) {
     const f = document.createElement('iframe');
     f.src = '/voix?widget';
-    f.title = 'Assistant vocal';
+    f.title = 'Kora, assistante vocale';
     f.allow = 'microphone; autoplay';
     panel.append(f);
   }
   panel.hidden = false;
   document.body.classList.add('assist-open');
   fab.setAttribute('aria-expanded', 'true');
-  fab.setAttribute('aria-label', "Fermer l'assistant vocal");
+  fab.setAttribute('aria-label', 'Fermer Kora');
   panel.firstElementChild.focus();
 }
 
@@ -27,7 +27,7 @@ function fermer() {
   panel.hidden = true;
   document.body.classList.remove('assist-open');
   fab.setAttribute('aria-expanded', 'false');
-  fab.setAttribute('aria-label', "Ouvrir l'assistant vocal");
+  fab.setAttribute('aria-label', 'Parler à Kora');
   fab.focus();
 }
 

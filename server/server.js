@@ -22,9 +22,10 @@ import { checkPassword, hashPassword, verifyPassword } from './security/password
 import { createLoginGuard } from './security/loginGuard.js';
 import { setupMqttSecurity, sanitizeTelemetry } from './security/mqttAuth.js';
 import { securityHeaders, requireSameOrigin, sameOrigin, SqliteSessionStore } from './security/http.js';
-import { repondre } from './voice/assistant.js';
+import { planifier, executer, assembler } from './voice/assistant.js';
 import { parNom as outilsVoix } from './voice/tools.js';
 import { comprendreAvecLLM } from './voice/llm.js';
+import { transcrire } from './voice/transcription.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const HTTP_PORT = Number(process.env.PORT || 3002);
@@ -93,7 +94,7 @@ const DOOR_CODE = /^\d{4,6}$/.test(process.env.DOOR_CODE || '') ? process.env.DO
 if (process.env.DOOR_CODE && !DOOR_CODE) console.warn('[ACCÈS] DOOR_CODE ignoré : 4 à 6 chiffres attendus');
 
 function publishConfig() {
-  const cfg = getSettings();
+  const { voixOpenAI, ...cfg } = getSettings();   // voixOpenAI ne concerne que le serveur
   cfg.badges = q.activeBadges.all().map(b => b.uid);
   if (DOOR_CODE) cfg.door_code = DOOR_CODE;
   mqttPublish(T.config, cfg, true);   // conservé : la carte le reçoit à chaque connexion
@@ -472,6 +473,7 @@ const OPENAI = {
   model: process.env.OPENAI_MODEL || 'gpt-6-luna',
   timeoutMs: Number(process.env.OPENAI_TIMEOUT_MS || 4000),   // au-delà : « je n'ai pas compris » (rapidité)
   baseUrl: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+  modeleVoix: process.env.OPENAI_TRANSCRIBE_MODEL || 'gpt-transcribe',   // parole -> texte (option des Réglages)
 };
 if (OPENAI.apiKey) console.log(`Assistant vocal : phrases non comprises envoyées à OpenAI (modèle ${OPENAI.model})`);
 
@@ -494,54 +496,89 @@ app.use('/sons', needLogin, (req, res, next) => {
 
 // erreur inattendue dans la route async : réponse 500 au lieu d'un arrêt du serveur
 const asyncRoute = fn => (req, res, next) => fn(req, res, next).catch(next);
+
+// Reconnaissance vocale : par le navigateur, ou par OpenAI si un admin l'a choisi dans les Réglages
+const optionsVoix = () => ({ openai: !!OPENAI.apiKey && getSettings().voixOpenAI === true, cle: !!OPENAI.apiKey });
+app.get('/api/voice/options', needLogin, (req, res) => res.json(optionsVoix()));
+app.post('/api/voice/audio', needLogin, (req, res, next) =>
+  (optionsVoix().openai ? next() : res.status(409).json({ error: 'La reconnaissance par OpenAI est désactivée dans les Réglages.' })),
+express.raw({ type: 'audio/*', limit: '2mb' }), asyncRoute(async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Enregistrement vide' });
+  const text = await transcrire(req.body, req.headers['content-type'], OPENAI);
+  if (text === null) return res.status(502).json({ error: 'OpenAI ne répond pas. Réessayez ou écrivez la commande.' });
+  res.json({ text });
+}));
+
+// Contexte de la conversation : derniers échanges de chaque connexion, en mémoire seulement
+// (jamais en base), oubliés après 5 minutes de silence. Sert à OpenAI (« éteins-la »).
+const CONTEXTE_MS = 5 * 60_000, CONTEXTE_MAX = 4;
+const conversations = new Map();     // identifiant de session -> { t, echanges }
+function echangesDe(sid) {
+  const limite = Date.now() - CONTEXTE_MS;
+  for (const [k, c] of conversations) if (c.t < limite) conversations.delete(k);
+  return conversations.get(sid)?.echanges || [];
+}
+
+// Envoie les ordres et les sons d'une étape. Renvoie la phrase à dire si l'étape est refusée, sinon null.
+async function livrer({ ordres, diffusions }, by) {
+  if (ordres.length) {
+    const utiles = ordres.filter(o => o.c && !(o.optionnel && moduleMissing(o.c)));
+    const manquant = utiles.map(o => moduleMissing(o.c)).find(Boolean);
+    if (ordres.some(o => !o.c)) return 'Je ne sais pas envoyer cet ordre à la maison.';
+    if (!live.online) return 'La maison est hors ligne, je ne peux rien commander pour le moment.';
+    if (manquant) return `Ce module n'est pas installé : ${manquant}.`;
+    for (const o of utiles) mqttPublish(T.cmd, { ...o.c, by });
+    // le texte prononcé n'est pas journalisé : il peut contenir le code de la porte
+    audit(by, 'voice', `Voix : ${utiles.map(o => describeVoice(o.c)).join(', ')}`);
+  }
+  // sons : joués par l'assistant vocal ouvert (un seul appareil, comme une enceinte connectée)
+  if (diffusions.length) {
+    if (!(await io.in('voix').fetchSockets()).length) return "Ouvrez l'assistant vocal sur cet appareil pour que je puisse jouer le son.";
+    for (const message of diffusions) io.to('voix').emit('son', message);
+  }
+  return null;
+}
+
 app.post('/api/voice', needLogin, asyncRoute(async (req, res) => {
   const texte = String(req.body?.text || '').slice(0, 300).trim();
   if (!texte) return res.status(400).json({ error: 'Phrase vide' });
   const t0 = process.hrtime.bigint();
   const by = req.session.user.username;
-  const ordres = [], alertes = [], diffusions = [];
+  const alertes = [];
+  let etape;                                 // ordres et sons de l'étape en cours
   const ctx = {
     codePorte: DOOR_CODE,
     mesures: live.telemetry || {},
     etat: live.state || {},
     session: isObj(req.session.voice) ? req.session.voice : {},   // dialogue en cours (code demandé...)
-    envoyer: (o, { optionnel = false } = {}) => ordres.push({ c: buildVoiceCommand(o), optionnel }),
+    envoyer: (o, { optionnel = false } = {}) => etape.ordres.push({ c: buildVoiceCommand(o), optionnel }),
     alerte: m => alertes.push(m),
-    diffuser: message => diffusions.push(message),
+    diffuser: message => etape.diffusions.push(message),
     musiques: listeMusiques(),
   };
-  let r = repondre(texte, ctx);
-  // phrase non comprise par les règles : on demande à OpenAI, si une clé est configurée
-  if (!r.outil && r.intent === 'inconnu' && OPENAI.apiKey) {
-    const llm = await comprendreAvecLLM(texte, OPENAI);
-    if (llm?.outil) r = { phrase: outilsVoix[llm.outil].run(llm.args, ctx), intent: 'llm', outil: llm.outil };
-    else if (llm?.phrase) r = { phrase: llm.phrase, intent: 'llm' };
+  const plan = planifier(texte, ctx);
+  let actions = plan.etapes.map(c => () => executer(c, ctx));
+  // une partie n'est pas comprise par les règles : on demande à OpenAI, si une clé est configurée
+  const echanges = echangesDe(req.sessionID);
+  if (!plan.complet && !plan.sensible && OPENAI.apiKey) {
+    const llm = await comprendreAvecLLM(texte, OPENAI, echanges);
+    if (llm?.actions) actions = llm.actions.map(({ outil, args }) => () => ({ phrase: outilsVoix[outil].run(args, ctx), intent: 'llm', outil }));
+    else if (llm?.phrase && plan.etapes.length === 1) actions = [() => ({ phrase: llm.phrase, intent: 'llm' })];
   }
+  const resultats = [];
+  for (const action of actions) {
+    etape = { ordres: [], diffusions: [] };
+    const r = action();
+    resultats.push({ ...r, phrase: await livrer(etape, by) ?? r.phrase });
+  }
+  const phrase = assembler(resultats);
   req.session.voice = ctx.session;
   for (const m of alertes) { audit(by, 'voice', m); raiseAlert('voice', 'high', m, true); }
-
-  let phrase = r.phrase;
-  if (ordres.length) {
-    const utiles = ordres.filter(o => o.c && !(o.optionnel && moduleMissing(o.c)));
-    const manquant = utiles.map(o => moduleMissing(o.c)).find(Boolean);
-    if (ordres.some(o => !o.c)) phrase = 'Je ne sais pas envoyer cet ordre à la maison.';
-    else if (!live.online) phrase = 'La maison est hors ligne, je ne peux rien commander pour le moment.';
-    else if (manquant) phrase = `Ce module n'est pas installé : ${manquant}.`;
-    else {
-      for (const o of utiles) mqttPublish(T.cmd, { ...o.c, by });
-      // le texte prononcé n'est pas journalisé : il peut contenir le code de la porte
-      audit(by, 'voice', `Voix : ${utiles.map(o => describeVoice(o.c)).join(', ')}`);
-    }
-  }
-  // sons : joués par l'assistant vocal ouvert (un seul appareil, comme une enceinte connectée)
-  if (diffusions.length) {
-    const ouverts = await io.in('voix').fetchSockets();
-    if (!ouverts.length) phrase = "Ouvrez l'assistant vocal sur cet appareil pour que je puisse jouer le son.";
-    else for (const message of diffusions) io.to('voix').emit('son', message);
-  }
+  if (!plan.sensible) conversations.set(req.sessionID, { t: Date.now(), echanges: [...echanges, { moi: texte, kora: phrase }].slice(-CONTEXTE_MAX) });
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   res.set('Server-Timing', `voix;dur=${ms.toFixed(1)}`);
-  res.json({ phrase, intent: r.intent, outil: r.outil || null, ms: Math.round(ms * 10) / 10 });
+  const outils = resultats.map(r => r.outil).filter(Boolean);
+  res.json({ phrase, intent: resultats[0].intent, outil: outils[0] || null, outils, ms: Math.round(ms * 10) / 10 });
 }));
 
 // --- Alertes ---
@@ -606,10 +643,16 @@ app.put('/api/settings', needLogin, needAdmin, (req, res) => {
     next[k] = ['waterHour', 'waterMin', 'lightDark', 'gasLimit', 'binFull', 'soilTarget', 'soilDry']
       .includes(k) ? Math.round(v) : v;
   }
+  if (body.voixOpenAI !== undefined) {
+    if (typeof body.voixOpenAI !== 'boolean') return res.status(400).json({ error: 'Valeur invalide pour voixOpenAI' });
+    if (body.voixOpenAI && !OPENAI.apiKey) return res.status(400).json({ error: 'Ajoutez d\'abord OPENAI_API_KEY dans server/.env' });
+    next.voixOpenAI = body.voixOpenAI;
+  }
   if (next.tempOff >= next.tempOn) return res.status(400).json({ error: 'L\'arrêt du ventilateur doit être sous sa mise en marche' });
   if (next.soilDry >= next.soilTarget) return res.status(400).json({ error: 'Le seuil « sol sec » doit être sous l\'humidité visée' });
   for (const k of Object.keys(DEFAULT_SETTINGS)) q.setSetting.run(k, JSON.stringify(next[k]));
   publishConfig();
+  io.to('voix').emit('options');          // les pages Kora ouvertes relisent le mode de reconnaissance
   audit(req.session.user.username, 'settings', 'Réglages modifiés');
   res.json(getSettings());
 });

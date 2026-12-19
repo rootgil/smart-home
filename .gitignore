@@ -10,6 +10,9 @@ firmware/**/secrets.h
 *.db-wal
 certs/
 
+# Musique personnelle (droits d'auteur, fichiers lourds)
+server/sons/
+
 # Outils / système
 .superpowers/
 .vscode/

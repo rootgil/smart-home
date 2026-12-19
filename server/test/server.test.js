@@ -15,6 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-srv-'));
 const PASSWORD = 'Vert-Cyan-2026';
 let PORT, MQTT_PORT, DISCOVERY_PORT, proc, base, fakeOpenAI;
 const openaiCalls = [];   // requêtes reçues par le faux OpenAI
+const transcriptions = [];   // enregistrements reçus par le faux OpenAI
 
 const freePort = () => new Promise(res => {
   const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => res(p)); });
@@ -44,14 +45,27 @@ const stop = () => new Promise(res => { proc.once('exit', res); proc.kill(); });
 function startFakeOpenAI() {
   return new Promise(res => {
     fakeOpenAI = http.createServer((req, rsp) => {
-      let body = '';
-      req.on('data', d => { body += d; });
-      req.on('end', () => {
-        const b = JSON.parse(body);
+      const morceaux = [];
+      req.on('data', d => morceaux.push(d));
+      req.on('end', async () => {
+        const body = Buffer.concat(morceaux);
+        if (req.url === '/v1/audio/transcriptions') {
+          const form = await new Response(body, { headers: { 'Content-Type': req.headers['content-type'] } }).formData();
+          const son = form.get('file');
+          transcriptions.push({ auth: req.headers.authorization, model: form.get('model'), langues: form.getAll('languages[]'),
+                                mots: form.getAll('keywords[]'), nom: son.name, type: son.type, octets: son.size });
+          if ((await son.text()) === 'panne') { rsp.statusCode = 500; return rsp.end('{}'); }
+          rsp.setHeader('Content-Type', 'application/json');
+          return rsp.end(JSON.stringify({ text: ' Kora, allume la lumière du salon. ', languages: [{ code: 'fr' }] }));
+        }
+        const b = JSON.parse(body.toString());
         openaiCalls.push({ auth: req.headers.authorization, path: req.url, body: b });
         const texte = b.messages.at(-1).content;
-        const call = (name, args) => ({ tool_calls: [{ type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
-        const message = /sombre/.test(texte) ? call('allumer_lumiere', { piece: 'salon', on: true })
+        const appel = (name, args) => ({ type: 'function', function: { name, arguments: JSON.stringify(args) } });
+        const call = (name, args) => ({ tool_calls: [appel(name, args)] });
+        const message = /ambiance/.test(texte)
+          ? { tool_calls: [appel('allumer_lumiere', { piece: 'chambre', on: false }), appel('tout_ouvrir', {}), appel('portail', { ouvrir: true }), appel('ventilateur', { on: true })] }
+          : /sombre/.test(texte) ? call('allumer_lumiere', { piece: 'salon', on: true })
           : /ouvre tout/.test(texte) ? call('tout_ouvrir', {})
           : { content: 'Je suis l\'assistant de la maison.' };
         rsp.setHeader('Content-Type', 'application/json');
@@ -308,7 +322,7 @@ test('voix + OpenAI : phrase non comprise -> outil choisi par le modèle, valid�
   cmds.length = 0;
   assert.match((await say('ouvre tout')).phrase, /pas compris/);
   // simple réponse sans outil
-  assert.match((await say('qui es-tu')).phrase, /assistant de la maison/);
+  assert.match((await say('raconte-moi une histoire')).phrase, /assistant de la maison/);
   await new Promise(r => setTimeout(r, 200));
   assert.equal(cmds.length, 0);
 
@@ -316,6 +330,103 @@ test('voix + OpenAI : phrase non comprise -> outil choisi par le modèle, valid�
   for (const url of ['/voix', '/js/voix.js', '/app']) assert.doesNotMatch(await (await fetch(base + url)).text(), /sk-test/);
   assert.doesNotMatch(JSON.stringify(await fetch(`${base}/api/state`, { headers: { Cookie: cookie } }).then(x => x.json())), /sk-test/);
   dev.end(true);
+});
+
+test('voix + OpenAI : plusieurs actions, contexte des échanges précédents, code de la porte jamais envoyé', async () => {
+  const secrets = JSON.parse(fs.readFileSync(path.join(tmp, 'secrets.json'), 'utf8'));
+  const dev = mqtt.connect(`mqtt://localhost:${MQTT_PORT}`, { username: 'esp32', password: secrets.mqttDevicePassword, reconnectPeriod: 0 });
+  await new Promise((res, rej) => { dev.on('connect', res); dev.on('error', rej); });
+  const cmds = [];
+  dev.on('message', (t, p) => cmds.push(JSON.parse(p.toString())));
+  await dev.subscribeAsync('smarthome/cmd');
+  await dev.publishAsync('smarthome/status', 'online');
+  await dev.publishAsync('smarthome/state', JSON.stringify({ modules: { eclairage: true, climat: true, portail: false, acces: true } }));
+  await new Promise(r => setTimeout(r, 200));
+  const cookie = cookieOf(await login('admin', PASSWORD));
+  const dire = (text, c = cookie) => fetch(`${base}/api/voice`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: c }, body: JSON.stringify({ text }),
+  }).then(r => r.json());
+  openaiCalls.length = 0;
+
+  // le module absent est signalé, les autres actions sont faites ; l'outil inventé est ignoré
+  const r = await dire('prépare une ambiance cinéma');
+  assert.deepEqual(r.outils, ['allumer_lumiere', 'portail', 'ventilateur']);
+  assert.match(r.phrase, /J'éteins la lumière de la chambre\..*pas installé.*Ventilateur allumé/);
+  await new Promise(r => setTimeout(r, 300));
+  assert.deepEqual(cmds.map(c => c.target || c.action), ['lamp_chambre', 'fan']);
+
+  // la phrase suivante part avec l'échange précédent ; le code de la porte n'y est jamais
+  await dire('ouvre la porte');
+  await dire('4821');
+  await dire('euh quarante-huit vingt et un');
+  assert.equal(openaiCalls.length, 1);
+  await dire('il fait trop sombre ici');
+  assert.equal(openaiCalls.length, 2);
+  const envoye = JSON.stringify(openaiCalls[1].body.messages);
+  assert.match(envoye, /ambiance cinéma/);
+  assert.doesNotMatch(envoye, /4821|quarante/);
+
+  // chaque connexion a son propre contexte
+  await dire('il fait trop sombre ici', cookieOf(await login('admin', PASSWORD)));
+  assert.doesNotMatch(JSON.stringify(openaiCalls[2].body.messages), /ambiance cinéma/);
+  await dev.publishAsync('smarthome/state', JSON.stringify({}));
+  dev.end(true);
+});
+
+test('reconnaissance vocale par OpenAI : désactivée par défaut, activée par un admin, son relayé sans exposer la clé', async () => {
+  const cookie = cookieOf(await login('admin', PASSWORD));
+  const options = () => fetch(`${base}/api/voice/options`, { headers: { Cookie: cookie } }).then(r => r.json());
+  const regler = voixOpenAI => fetch(`${base}/api/settings`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ voixOpenAI }) });
+  const parler = (son, headers = {}) => fetch(`${base}/api/voice/audio`, {
+    method: 'POST', headers: { 'Content-Type': 'audio/webm;codecs=opus', Cookie: cookie, ...headers }, body: son });
+
+  // décochée par défaut : aucun son ne part chez OpenAI
+  assert.deepEqual(await options(), { openai: false, cle: true });
+  assert.equal((await parler('son')).status, 409);
+  assert.equal(transcriptions.length, 0);
+
+  assert.equal((await regler('oui')).status, 400);          // booléen seulement
+  assert.equal((await regler(true)).status, 200);
+  assert.deepEqual(await options(), { openai: true, cle: true });
+
+  const r = await parler('son');
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { text: 'Kora, allume la lumière du salon.' });
+  const t = transcriptions[0];
+  assert.equal(t.auth, 'Bearer sk-test-cle-secrete');
+  assert.equal(t.model, 'gpt-transcribe');
+  assert.deepEqual(t.langues, ['fr']);
+  assert.ok(t.mots.includes('Kora'));
+  assert.equal(t.nom, 'voix.webm');
+  assert.equal(t.octets, 3);
+
+  // refus : sans connexion, depuis un autre site, son vide, trop long, autre type de fichier
+  assert.equal((await parler('son', { Cookie: '' })).status, 401);
+  assert.equal((await parler('son', { Origin: 'http://evil.test' })).status, 403);
+  assert.equal((await parler('')).status, 400);
+  assert.equal((await parler(Buffer.alloc(3 * 1024 * 1024))).status, 413);
+  assert.equal((await parler('son', { 'Content-Type': 'text/plain' })).status, 415);
+  assert.equal(transcriptions.length, 1);
+
+  // panne d'OpenAI : erreur claire, sans détail technique
+  const panne = await parler('panne');
+  assert.equal(panne.status, 502);
+  assert.match((await panne.json()).error, /OpenAI/);
+
+  // le réglage concerne le serveur : il n'est pas envoyé à l'ESP32
+  const secrets = JSON.parse(fs.readFileSync(path.join(tmp, 'secrets.json'), 'utf8'));
+  const dev = mqtt.connect(`mqtt://localhost:${MQTT_PORT}`, { username: 'esp32', password: secrets.mqttDevicePassword, reconnectPeriod: 0 });
+  const config = new Promise(res => dev.on('message', (_, p) => res(JSON.parse(p.toString()))));
+  await new Promise((res, rej) => { dev.on('connect', res); dev.on('error', rej); });
+  await dev.subscribeAsync('smarthome/config');
+  const recue = await config;
+  assert.equal(recue.tempOn, 28);
+  assert.ok(!('voixOpenAI' in recue));
+  dev.end(true);
+
+  assert.equal((await regler(false)).status, 200);
+  assert.equal((await parler('son')).status, 409);
 });
 
 // Client socket.io minimal (protocole Engine.IO v4 sur WebSocket) : comme la page /voix

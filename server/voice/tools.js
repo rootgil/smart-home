@@ -25,6 +25,12 @@ const NOMS_SONS = { pluie: "la pluie", vagues: "les vagues", bruit_blanc: "le br
 const SONS = Object.keys(NOMS_SONS);
 const simplifier = (t) => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9]+/g, " ").trim();   // comme le clavier : 30 s après 3 codes faux
 
+function melanger(liste) {
+  const l = [...liste];
+  for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+  return l;
+}
+
 const tools = [
   {
     name: "allumer_lumiere",
@@ -105,7 +111,7 @@ const tools = [
   {
     name: "jouer_son",
     description: "Joue un son ou de la musique sur l'assistant (l'appareil qui écoute).",
-    parameters: { type: "object", properties: { son: { type: "string", enum: SONS }, titre: { type: "string" } }, required: ["son"] },
+    parameters: { type: "object", properties: { son: { type: "string", enum: SONS }, titre: { type: "string", description: "titre ou artiste demandé, pour la musique" } }, required: ["son"] },
     run({ son, titre }, ctx) {
       if (son !== "musique") { ctx.diffuser({ type: "jouer", son }); return `Je mets ${NOMS_SONS[son]}.`; }
       const fichiers = ctx.musiques || [];
@@ -113,12 +119,24 @@ const tools = [
         ctx.diffuser({ type: "jouer", son: "berceuse" });
         return "Je n'ai pas encore de musique dans le dossier sons du serveur, je mets une berceuse.";
       }
-      let choix = null;
-      if (titre) choix = fichiers.find((f) => simplifier(f).includes(simplifier(titre)));
-      if (titre && !choix) return `Je ne trouve pas « ${titre} » dans la musique du serveur.`;
-      const liste = choix ? [choix] : [...fichiers].sort(() => Math.random() - 0.5);   // sans titre : lecture aléatoire
-      ctx.diffuser({ type: "jouer", son: "musique", fichiers: liste });
-      return choix ? `Je mets ${simplifier(choix)}.` : "Je mets de la musique.";
+      // titre ou artiste : tous les fichiers dont le nom contient ces mots (début de mot : « art » ne trouve pas « PARTY »)
+      const choix = titre ? fichiers.filter((f) => ` ${simplifier(f)}`.includes(` ${simplifier(titre)}`)) : fichiers;
+      if (!choix.length) return `Je ne trouve pas « ${titre} » dans la musique du serveur.`;
+      ctx.diffuser({ type: "jouer", son: "musique", fichiers: melanger(choix) });
+      if (!titre) return "Je mets de la musique.";
+      return choix.length === 1 ? `Je mets ${simplifier(choix[0])}.` : `Je mets ${choix.length} chansons : ${titre}.`;
+    },
+  },
+  {
+    name: "chanson_suivante",
+    description: "Passe à la chanson suivante.",
+    parameters: { type: "object", properties: {} },
+    run(_, ctx) {
+      const fichiers = ctx.musiques || [];
+      if (!fichiers.length) return "Je n'ai pas encore de musique dans le dossier sons du serveur.";
+      // la page continue sa liste ; si elle est finie, elle enchaîne avec ces fichiers
+      ctx.diffuser({ type: "suivant", fichiers: melanger(fichiers) });
+      return "Chanson suivante.";
     },
   },
   {

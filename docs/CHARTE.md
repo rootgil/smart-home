@@ -106,4 +106,5 @@ Les zones sûres des téléphones (`env(safe-area-inset-*)`) sont respectées. L
 - Focus clavier visible (contour cyan de 2 px).
 - Interrupteurs annoncés comme `switch` avec leur état (`aria-checked`), boutons segmentés avec `aria-pressed`, rubrique courante avec `aria-current="page"`.
 - Notifications annoncées (`aria-live`), erreurs avec `role="alert"`.
+- Barres de défilement fines (6 px) : le curseur seul, en `--faint`, cyan au survol ; ni rail ni flèches.
 - Tout est utilisable au clavier ; les fenêtres gardent le focus et se ferment avec Échap (sauf l'alerte critique).

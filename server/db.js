@@ -80,6 +80,7 @@ export const DEFAULT_SETTINGS = {
   tempOn: 28, tempOff: 26, lightDark: 30, gasLimit: 1800,
   binFull: 80, binDepth: 20, soilTarget: 60, soilDry: 40,
   waterHour: 7, waterMin: 0,
+  voixOpenAI: false,   // reconnaissance vocale par OpenAI (serveur seulement, pas envoyé à l'ESP32)
 };
 const insSetting = db.prepare('INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)');
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, JSON.stringify(v));

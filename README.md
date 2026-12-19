@@ -74,6 +74,7 @@ Options, à mettre dans `server/.env` ou dans le terminal (le terminal est prior
 | `SECRETS_FILE`, `DB_FILE` | emplacement du fichier de secrets et de la base |
 | `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` | alertes sur Telegram |
 | `DOOR_CODE` | code de la porte du salon (4 à 6 chiffres) : clavier + assistant vocal, module Accès |
+| `OPENAI_TRANSCRIBE_MODEL` | modèle de la reconnaissance vocale par OpenAI (facultatif, `gpt-transcribe` par défaut) |
 | `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_TIMEOUT_MS` | assistant vocal : OpenAI comprend les phrases que les règles ne comprennent pas (facultatif, 4 000 ms max par défaut) |
 
 Tests automatiques (sécurité MQTT, mots de passe, sessions, CSRF, force brute…) :
@@ -139,20 +140,29 @@ Menu **Pilotage** de l'application :
 - **Lampes** : une tuile par lampe (salon, cuisine, chambre, cour) et un interrupteur *Toutes les lampes* (route `POST /api/lamps`, relayée en 4 commandes `set`). Nécessite `MOD_ECLAIRAGE 1`. Une commande passe l'éclairage en mode manuel.
 - **Poubelle** : bouton *Ouvrir* / *Fermer* du couvercle (commande `{ "action": "bin", "value": "open" | "close" }`), refermeture automatique après 10 s. Nécessite `MOD_COUVERCLE 1` ; servo sur G13 (`PIN_SERVO_BIN`), angles `BIN_LID_*` dans `config.h`. G13 est aussi la broche du portail : les deux modules ne peuvent pas être actifs ensemble sur G13.
 
-## Assistant vocal (« petit Alexa »)
+## Kora, l'assistante vocale (« petit Alexa »)
+
+L'assistante s'appelle **Kora**. On l'ouvre avec le **bouton micro rond** en bas à droite de l'application (ou le lien « Kora » du menu sur PC). Avec l'écoute continue, chaque phrase commence par « Kora » : « Kora, allume la lumière du salon ». La reconnaissance vocale écrit parfois « Cora », « Korah » ou « Corá » : c'est accepté, tout comme l'ancien mot « maison ». « Kora » seul répond « Oui ? », « comment tu t'appelles ? » donne son nom. Le nom se change dans `server/voice/assistant.js` (`NOM`) et le mot d'éveil dans `server/voice/intents.js` (`EVEIL`) et `public/js/voix.js`.
 
 Page **`/voix`** du serveur (ex. `http://IP_DE_L_ORDINATEUR:3000/voix`), après connexion dans l'application. On parle (ou on écrit), le serveur comprend la phrase (`server/voice/`), valide l'ordre comme ceux de l'application puis l'envoie à l'ESP32. Exemples : « allume la lumière du salon », « bonne nuit », « ouvre le portail », « quelle est la température ».
 
-- Reconnaissance et voix : celles du navigateur (Google Chrome conseillé, Internet nécessaire).
+- Reconnaissance et voix : celles du navigateur (Google Chrome conseillé, Internet nécessaire). La reconnaissance peut passer par OpenAI, voir plus bas.
 - Porte du salon (module Accès, `MOD_ACCES 1`) : « ouvre la porte », puis le code. Le code se règle dans `server/.env` : `DOOR_CODE=4821` (4 à 6 chiffres). Le même code est envoyé au clavier de la porte. Sans `DOOR_CODE`, la porte ne s'ouvre pas à la voix. Après 3 codes faux : alerte et 30 s de blocage. Le code prononcé n'est jamais écrit dans le journal.
 - Ajouter une commande : un outil dans `server/voice/tools.js`, une règle dans `intents.js`, le lien dans `assistant.js`, une phrase dans `test/voice.test.js`, puis `npm test`.
 
+### Plusieurs ordres et contexte
+
+- **Plusieurs ordres par phrase** : « allume la lumière du salon et mets de la musique », « éteins la lumière du salon et de la cuisine ». Chaque ordre est vérifié séparément : si un module manque, les autres sont quand même exécutés.
+- **Suite d'une question** : après « Dans quelle pièce ? », répondre « salon » suffit.
+- **Contexte** (avec OpenAI seulement) : « éteins-la », « et dans la chambre ? ». Le serveur garde les 4 derniers échanges de chaque connexion, **en mémoire**, et les oublie après 5 minutes ou au redémarrage. La conversation n'est jamais enregistrée en base ; seules les actions exécutées sont dans l'historique.
+
 ### Sons et musique
 
-L'assistant fonctionne comme une enceinte connectée : **un seul appareil**, celui sur lequel l'assistant vocal est ouvert (page `/voix` ou bouton micro de l'application). Les sons sont joués par cet appareil, il n'y a pas de pièce à choisir.
+L'assistant fonctionne comme une enceinte connectée : **un seul appareil**, celui sur lequel Kora est ouverte (page `/voix` ou bouton micro de l'application). Les sons sont joués par cet appareil, il n'y a pas de pièce à choisir.
 
 - « mets de la pluie », « joue les vagues », « lance une berceuse », « mets un réveil », « du bruit blanc » : ambiances générées par l'appareil lui-même, sans fichier ni Internet.
-- « mets de la musique » : lit au hasard les fichiers déposés dans **`server/sons/`** (mp3, ogg, m4a, wav). « mets la musique afrobeat » cherche un fichier dont le nom contient « afrobeat ».
+- « mets de la musique » : lit au hasard les fichiers déposés dans **`server/sons/`** (mp3, ogg, m4a, wav). « mets la musique Davido » lit tous les fichiers dont le nom contient « Davido » : nommez-les « Artiste - Titre.mp3 ». Ce dossier est ignoré par Git.
+- « chanson suivante », « change de musique » : passe à la suite de la liste, puis au reste de la musique.
 - « arrête la musique », « stop », « monte le son », « baisse le son ».
 
 Les pièces ne servent que pour les lumières, et seulement si la pièce est dite dans la phrase (« allume la lumière de la cuisine ») ; sinon l'assistant demande « Dans quelle pièce ? ». Un navigateur ne joue du son qu'après un premier geste : touchez une fois le bouton Parler. Gardez l'écran allumé.
@@ -161,13 +171,13 @@ Les pièces ne servent que pour les lumières, et seulement si la pièce est dit
 
 Chaque réponse affiche ses temps : « écoute » (reconnaissance de la parole) et « serveur » (aller-retour complet). Mesuré par les tests : le serveur répond en 2 ms en médiane (règles locales).
 
-- **Réponse rapide** (case cochée par défaut) : la page n'attend pas que la reconnaissance valide la phrase (souvent 0,5 à 1 s) ; dès que le texte ne bouge plus pendant 0,45 s, il part. Décochez-la si des phrases sont coupées.
+- La page attend que la reconnaissance valide la phrase (souvent 0,5 à 1 s). L'ancienne option « Réponse rapide » a été retirée : elle coupait les phrases à la première hésitation.
 - Les phrases connues sont comprises sur le serveur, sans Internet. Seules les phrases inconnues partent chez OpenAI (1 à 2 s de plus, 4 s maximum : `OPENAI_TIMEOUT_MS`).
 - Le temps restant vient surtout de la reconnaissance vocale de Chrome (envoyée chez Google) : un bon Wi-Fi compte plus que le PC.
 
 ### OpenAI (facultatif)
 
-Sans clé, l'assistant comprend les phrases prévues par les règles (`intents.js`). Avec une clé, les phrases qu'il ne comprend pas (« il fait trop sombre ici ») sont envoyées à OpenAI, qui choisit l'outil à utiliser.
+Sans clé, l'assistant comprend les phrases prévues par les règles (`intents.js`). Avec une clé, les phrases qu'il ne comprend pas (« il fait trop sombre ici ») sont envoyées à OpenAI, qui choisit le ou les outils à utiliser.
 
 Dans `server/.env` (jamais publié, déjà exclu de Git) :
 
@@ -179,10 +189,19 @@ OPENAI_MODEL=gpt-6-luna
 
 Puis redémarrer le serveur : la console affiche « phrases non comprises envoyées à OpenAI ».
 
-- La clé reste sur le serveur : le téléphone et le navigateur n'appellent jamais OpenAI, ils appellent `/api/voice`.
+- La clé reste sur le serveur : le téléphone et le navigateur n'appellent jamais OpenAI, ils appellent le serveur.
 - Le modèle ne peut qu'appeler les outils de `tools.js`, avec des arguments vérifiés ; les ordres passent par les mêmes contrôles que l'application. La porte demande toujours le code.
-- Seules les phrases non comprises partent chez OpenAI (texte uniquement, pas le son). Les phrases avec le code de la porte sont traitées par les règles et ne partent pas.
+- Pour la compréhension, seules les phrases non comprises, même en partie, partent chez OpenAI, avec les 4 derniers échanges (texte uniquement). Les phrases qui peuvent contenir le code de la porte ne partent pas et ne sont pas gardées dans le contexte.
 - Sans Internet ou si OpenAI ne répond pas en 4 s, l'assistant répond « Je n'ai pas compris ».
+
+#### Reconnaissance vocale par OpenAI
+
+Dans l'application, **Réglages > Kora > Reconnaissance vocale par OpenAI** (administrateur, désactivée par défaut). Elle demande `OPENAI_API_KEY` et vaut pour toute la maison.
+
+- Elle sert au bouton **Parler** : la page enregistre la voix jusqu'à 1,2 s de silence (15 s maximum), le serveur envoie le son à OpenAI (`POST /api/voice/audio`) et récupère le texte. Elle fonctionne aussi sur les navigateurs sans reconnaissance vocale, comme Firefox.
+- L'**écoute continue** utilise toujours le navigateur : sinon tout ce qui se dit dans la pièce partirait chez OpenAI et serait facturé.
+- Chaque phrase est payante, et le son envoyé peut contenir le code de la porte. Le serveur ne garde pas l'enregistrement.
+- Modèle : `gpt-transcribe`, modifiable avec `OPENAI_TRANSCRIBE_MODEL`.
 
 ### Le téléphone comme micro et haut-parleur
 

@@ -4,6 +4,7 @@
 // (bouton Parler, Envoyer, choix de la pièce) « déverrouille » l'audio, ensuite la voix suffit.
 const Sons = (() => {
   let ctx = null, sortie = null, source = [], minuterie = null, volume = 0.6, audio = null, nomEnCours = null;
+  let liste = [], position = 0;      // musique : fichiers à lire, et le prochain
   const surChangement = [];
 
   function audioCtx() {
@@ -68,23 +69,34 @@ const Sons = (() => {
     for (const s of source) { try { s.stop(); } catch { /* déjà arrêté */ } }
     source = [];
     clearInterval(minuterie); minuterie = null;
-    if (audio) { audio.pause(); audio.src = ''; audio = null; }
+    // sans détacher onerror, vider src déclencherait une erreur et donc le morceau suivant
+    if (audio) { audio.onended = audio.onerror = null; audio.pause(); audio.src = ''; audio = null; }
+    liste = []; position = 0;
     nomEnCours = null; surChangement.forEach(f => f(null));
   }
 
   function musique(fichiers) {       // lecture des fichiers à la suite
-    let i = 0;
+    liste = fichiers;
     const suivant = () => {
-      if (i >= fichiers.length) { arreter(); return; }
-      const f = fichiers[i++];
+      if (position >= liste.length) { arreter(); return; }
+      const f = liste[position++];
       audio = new Audio('/sons/' + encodeURIComponent(f));
       audio.volume = volume;
       audio.onended = suivant;
       audio.onerror = suivant;
-      audio.play().catch(() => surChangement.forEach(fn => fn('Touchez la page pour autoriser le son')));
+      const morceau = audio;
+      morceau.play().catch(() => { if (audio === morceau) surChangement.forEach(fn => fn('Touchez la page pour autoriser le son')); });
       nomEnCours = f.replace(/\.[a-z0-9]+$/i, ''); surChangement.forEach(fn => fn(nomEnCours));
     };
     suivant();
+  }
+
+  // « Chanson suivante » : la suite de la liste ; liste finie, le reste de la musique du serveur
+  function suivante(fichiers) {
+    const enCours = audio ? liste[position - 1] : null, reste = audio ? liste.slice(position) : [];
+    const autres = fichiers.filter(f => f !== enCours);
+    arreter();
+    musique(reste.length ? reste : autres.length ? autres : fichiers);
   }
 
   function jouer(m) {
@@ -101,5 +113,5 @@ const Sons = (() => {
     if (audio) audio.volume = volume;
   }
 
-  return { deverrouiller, jouer, arreter, changerVolume, onChange: f => surChangement.push(f) };
+  return { deverrouiller, jouer, suivante, arreter, changerVolume, onChange: f => surChangement.push(f) };
 })();

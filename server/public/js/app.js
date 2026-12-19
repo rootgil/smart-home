@@ -614,7 +614,10 @@ async function loadSettingsTab() {
     settings = await api('GET', '/api/settings');
     const f = $('#settingsForm');
     for (const [k, v] of Object.entries(settings)) if (f.elements[k]) f.elements[k].value = v;
-    const [badges, users] = await Promise.all([api('GET', '/api/badges'), api('GET', '/api/users')]);
+    const [badges, users, voix] = await Promise.all([api('GET', '/api/badges'), api('GET', '/api/users'), api('GET', '/api/voice/options')]);
+    $('#voixOpenAI').setAttribute('aria-checked', String(voix.openai));
+    $('#voixOpenAI').disabled = !voix.cle;
+    if (!voix.cle) $('#voixOpenAIHint').textContent = 'Ajoutez OPENAI_API_KEY dans server/.env, puis redémarrez le serveur.';
     renderBadges(badges);
     renderUsers(users);
   } catch (err) { fail('Réglages indisponibles', err); }
@@ -631,6 +634,15 @@ $('#settingsForm').addEventListener('submit', async e => {
     renderTelemetry();
   } catch (err) { fail('Réglages refusés', err); }
   btn.disabled = false;
+});
+
+$('#voixOpenAI').addEventListener('click', async e => {
+  const b = e.currentTarget, value = b.getAttribute('aria-checked') !== 'true';
+  b.setAttribute('aria-checked', String(value));          // retour visuel immédiat
+  try {
+    settings = await api('PUT', '/api/settings', { voixOpenAI: value });
+    toast({ type: 'ok', title: value ? 'Kora écoute avec OpenAI' : 'Kora écoute avec le navigateur', ms: 2500 });
+  } catch (err) { b.setAttribute('aria-checked', String(!value)); fail('Réglage refusé', err); }
 });
 
 function renderBadges(list) {

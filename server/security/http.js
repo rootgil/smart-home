@@ -64,7 +64,8 @@ export function sameOrigin(req) {
 export function requireSameOrigin(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   if (!sameOrigin(req)) return res.status(403).json({ error: 'Origine de la requête refusée' });
-  if (req.headers['content-length'] > 0 && !req.is('application/json')) {
+  // audio/* (voix envoyée à /api/voice/audio) : comme le JSON, un formulaire d'un autre site ne peut pas l'envoyer
+  if (req.headers['content-length'] > 0 && !req.is(['application/json', 'audio/*'])) {
     return res.status(415).json({ error: 'JSON attendu' });
   }
   next();

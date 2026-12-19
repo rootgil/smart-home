@@ -61,6 +61,16 @@ a { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
 ::selection { background: var(--accent); color: var(--accent-ink); }
 
+/* Barres de défilement : le curseur seul, sans rail ni flèches */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { background: var(--faint); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+@supports not selector(::-webkit-scrollbar) {   /* Firefox */
+  * { scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
+}
+
 svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 svg.i.lg { width: 22px; height: 22px; }
 svg.i.sm { width: 14px; height: 14px; }
