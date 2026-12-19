@@ -147,15 +147,15 @@ Page **`/voix`** du serveur (ex. `http://IP_DE_L_ORDINATEUR:3000/voix`), après 
 - Porte du salon (module Accès, `MOD_ACCES 1`) : « ouvre la porte », puis le code. Le code se règle dans `server/.env` : `DOOR_CODE=4821` (4 à 6 chiffres). Le même code est envoyé au clavier de la porte. Sans `DOOR_CODE`, la porte ne s'ouvre pas à la voix. Après 3 codes faux : alerte et 30 s de blocage. Le code prononcé n'est jamais écrit dans le journal.
 - Ajouter une commande : un outil dans `server/voice/tools.js`, une règle dans `intents.js`, le lien dans `assistant.js`, une phrase dans `test/voice.test.js`, puis `npm test`.
 
-### Sons et musique dans une pièce
+### Sons et musique
 
-Sur chaque téléphone (ou PC) qui sert d'enceinte, ouvrir `/voix` et choisir sa pièce (« Cet appareil est dans : la chambre »). Ensuite, depuis n'importe quel appareil :
+L'assistant fonctionne comme une enceinte connectée : **un seul appareil**, celui sur lequel l'assistant vocal est ouvert (page `/voix` ou bouton micro de l'application). Les sons sont joués par cet appareil, il n'y a pas de pièce à choisir.
 
-- « mets de la pluie dans la chambre », « joue les vagues », « lance une berceuse », « mets un réveil dans la chambre », « du bruit blanc partout » : ambiances générées par le téléphone lui-même, sans fichier ni Internet.
-- « mets de la musique dans la chambre » : lit au hasard les fichiers déposés dans **`server/sons/`** (mp3, ogg, m4a, wav). « mets la musique afrobeat » cherche un fichier dont le nom contient « afrobeat ».
-- « arrête la musique », « stop », « monte le son », « baisse le son dans la chambre ».
+- « mets de la pluie », « joue les vagues », « lance une berceuse », « mets un réveil », « du bruit blanc » : ambiances générées par l'appareil lui-même, sans fichier ni Internet.
+- « mets de la musique » : lit au hasard les fichiers déposés dans **`server/sons/`** (mp3, ogg, m4a, wav). « mets la musique afrobeat » cherche un fichier dont le nom contient « afrobeat ».
+- « arrête la musique », « stop », « monte le son », « baisse le son ».
 
-Sans pièce dans la phrase, le son est joué dans la pièce de l'appareil qui parle. Un navigateur ne joue du son qu'après un premier geste : touchez une fois la page (bouton Parler ou choix de la pièce) sur le téléphone enceinte. Gardez son écran allumé.
+Les pièces ne servent que pour les lumières, et seulement si la pièce est dite dans la phrase (« allume la lumière de la cuisine ») ; sinon l'assistant demande « Dans quelle pièce ? ». Un navigateur ne joue du son qu'après un premier geste : touchez une fois le bouton Parler. Gardez l'écran allumé.
 
 ### Rapidité
 

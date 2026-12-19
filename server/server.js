@@ -23,7 +23,7 @@ import { createLoginGuard } from './security/loginGuard.js';
 import { setupMqttSecurity, sanitizeTelemetry } from './security/mqttAuth.js';
 import { securityHeaders, requireSameOrigin, sameOrigin, SqliteSessionStore } from './security/http.js';
 import { repondre } from './voice/assistant.js';
-import { parNom as outilsVoix, PIECES_SON } from './voice/tools.js';
+import { parNom as outilsVoix } from './voice/tools.js';
 import { comprendreAvecLLM } from './voice/llm.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -500,7 +500,6 @@ app.post('/api/voice', needLogin, asyncRoute(async (req, res) => {
   const t0 = process.hrtime.bigint();
   const by = req.session.user.username;
   const ordres = [], alertes = [], diffusions = [];
-  const pieceAppareil = PIECES_SON.includes(req.body?.piece) ? req.body.piece : null;
   const ctx = {
     codePorte: DOOR_CODE,
     mesures: live.telemetry || {},
@@ -508,8 +507,7 @@ app.post('/api/voice', needLogin, asyncRoute(async (req, res) => {
     session: isObj(req.session.voice) ? req.session.voice : {},   // dialogue en cours (code demandé...)
     envoyer: (o, { optionnel = false } = {}) => ordres.push({ c: buildVoiceCommand(o), optionnel }),
     alerte: m => alertes.push(m),
-    diffuser: (piece, message) => diffusions.push({ piece, message }),
-    pieceAppareil,
+    diffuser: message => diffusions.push(message),
     musiques: listeMusiques(),
   };
   let r = repondre(texte, ctx);
@@ -535,16 +533,11 @@ app.post('/api/voice', needLogin, asyncRoute(async (req, res) => {
       audit(by, 'voice', `Voix : ${utiles.map(o => describeVoice(o.c)).join(', ')}`);
     }
   }
-  // sons : envoyés en temps réel aux appareils réglés sur la pièce (page /voix)
-  for (const { piece, message } of diffusions) {
-    const salles = piece === 'toutes' ? PIECES_SON.map(p => `piece:${p}`) : [`piece:${piece}`];
-    const appareils = await io.in(salles).fetchSockets();
-    if (!appareils.length) {
-      const nom = piece === 'toutes' ? 'aucune pièce' : `la pièce « ${piece} »`;
-      phrase = `Aucun appareil n'écoute dans ${nom}. Ouvrez la page voix sur le téléphone de cette pièce et choisissez la pièce.`;
-      continue;
-    }
-    io.to(salles).emit('son', message);
+  // sons : joués par l'assistant vocal ouvert (un seul appareil, comme une enceinte connectée)
+  if (diffusions.length) {
+    const ouverts = await io.in('voix').fetchSockets();
+    if (!ouverts.length) phrase = "Ouvrez l'assistant vocal sur cet appareil pour que je puisse jouer le son.";
+    else for (const message of diffusions) io.to('voix').emit('son', message);
   }
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   res.set('Server-Timing', `voix;dur=${ms.toFixed(1)}`);
@@ -718,11 +711,8 @@ io.use((socket, next) => {
 });
 io.on('connection', socket => {
   socket.emit('snapshot', live);
-  // page /voix : l'appareil indique sa pièce pour recevoir les sons de cette pièce
-  socket.on('piece', p => {
-    for (const r of socket.rooms) if (r.startsWith('piece:')) socket.leave(r);
-    if (PIECES_SON.includes(p)) socket.join(`piece:${p}`);
-  });
+  // assistant vocal (page /voix ou bouton micro) : reçoit les sons à jouer
+  socket.on('voix', () => socket.join('voix'));
 });
 
 server.listen(HTTP_PORT, () => {

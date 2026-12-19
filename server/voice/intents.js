@@ -33,7 +33,7 @@ function trouverPiece(t) {
 
 const ALLUMER = /\b(allume|allumer|allumez|active|mets|met|ouvre la lumiere)\b/;
 const ETEINDRE = /\b(eteins|eteint|eteindre|eteignez|coupe|desactive)\b/;
-// Sons et musique (joués par le téléphone ou le PC réglé sur la pièce)
+// Sons et musique (joués par l'assistant lui-même, comme une enceinte connectée)
 const SONS = {
   pluie: "pluie", orage: "pluie", vagues: "vagues", mer: "vagues", ocean: "vagues",
   "bruit blanc": "bruit_blanc", berceuse: "berceuse", reveil: "reveil", sonnerie: "reveil", alarme: "reveil",
@@ -70,11 +70,11 @@ const REGLES = [
   { intent: "scenario", slots: () => ({ nom: "nuit" }), test: (t) => /\b(bonne nuit|mode nuit|je vais dormir|je vais me coucher)\b/.test(t) },
   { intent: "scenario", slots: () => ({ nom: "retour" }), test: (t) => /\b(je suis rentre|je suis de retour|je suis la|mode retour|bonjour la maison)\b/.test(t) },
 
-  { intent: "son_arreter", slots: (t) => ({ piece: trouverPiece(t) }),
+  { intent: "son_arreter",
     test: (t) => /^(stop|silence|chut)$/.test(t) || (/\b(arrete|stop|coupe|eteins|eteint)\b/.test(t) && MOTS_SON.test(t)) },
-  { intent: "son_volume", slots: (t) => ({ piece: trouverPiece(t), sens: /\b(moins fort|baisse|diminue|plus bas)\b/.test(t) ? "moins" : "plus" }),
+  { intent: "son_volume", slots: (t) => ({ sens: /\b(moins fort|baisse|diminue|plus bas)\b/.test(t) ? "moins" : "plus" }),
     test: (t) => /\b(plus fort|moins fort|monte le son|baisse le son|augmente le son|diminue le son|volume|plus bas)\b/.test(t) },
-  { intent: "son_jouer", slots: (t) => ({ son: trouverSon(t), titre: trouverTitre(t), piece: trouverPiece(t) }),
+  { intent: "son_jouer", slots: (t) => ({ son: trouverSon(t), titre: trouverTitre(t) }),
     test: (t) => /\b(joue|jouer|jouez|lance|lancer|mets|met|mettre|passe|fais|fait)\b/.test(t) && MOTS_SON.test(t) },
 
   { intent: "ventilateur", slots: (t) => ({ on: !ETEINDRE.test(t) }), test: (t) => /\bventil/.test(t) && (ALLUMER.test(t) || ETEINDRE.test(t) || /\b(lance|demarre|arrete)\b/.test(t)) },

@@ -187,7 +187,7 @@ a.nav-item, a.tab { text-decoration: none; }   /* liens entre l'application et l
 .topbar { display: none; }
 .tabbar { display: none; }
 
-.main { min-width: 0; padding: 28px clamp(16px, 3vw, 36px) 48px; display: flex; flex-direction: column; gap: 20px; max-width: 1360px; width: 100%; }
+.main { min-width: 0; padding: 28px clamp(16px, 3vw, 36px) 96px; display: flex; flex-direction: column; gap: 20px; width: 100%; }   /* toute la largeur, même sur grand écran */
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .page-head h1 { font-size: 26px; line-height: 1.15; }
 .page-head .label { margin-bottom: 6px; }
@@ -210,7 +210,7 @@ a.nav-item, a.tab { text-decoration: none; }   /* liens entre l'application et l
 .card-head .label { display: flex; align-items: center; gap: 8px; }
 .card-head .label svg.i { color: var(--accent); width: 16px; height: 16px; }
 .card.off { opacity: .55; }
-.cards { columns: 3 300px; column-gap: 14px; }
+.cards { columns: 4 320px; column-gap: 14px; }   /* 1 à 4 colonnes selon la largeur */
 .cards > .card { break-inside: avoid; margin-bottom: 14px; display: block; }
 
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); min-height: 50px; }

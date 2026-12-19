@@ -7,8 +7,7 @@ function nouveauCtx(extra = {}) {
   const ordres = [], alertes = [], sons = [];
   return {
     ordres, alertes, sons,
-    diffuser: (piece, m) => sons.push({ piece, ...m }),
-    pieceAppareil: 'salon',
+    diffuser: (m) => sons.push(m),
     musiques: ['Afrobeat - Mix.mp3', 'Douce nuit.mp3'],
     codePorte: '1234',
     mesures: { temp: 27.5, hum: 61, bin: 85 },
@@ -92,15 +91,16 @@ test('voix : mesures et état lus depuis la maison', () => {
 });
 
 const casSons = [
-  ['mets de la pluie dans la chambre', [{ piece: 'chambre', type: 'jouer', son: 'pluie' }]],
-  ['joue les vagues', [{ piece: 'salon', type: 'jouer', son: 'vagues' }]],                 // pièce de l'appareil
-  ['lance une berceuse dans la chambre', [{ piece: 'chambre', type: 'jouer', son: 'berceuse' }]],
-  ['mets la musique afrobeat dans la chambre', [{ piece: 'chambre', type: 'jouer', son: 'musique', fichiers: ['Afrobeat - Mix.mp3'] }]],
-  ['arrête la musique dans la chambre', [{ piece: 'chambre', type: 'arreter' }]],
-  ['stop', [{ piece: 'salon', type: 'arreter' }]],
-  ['monte le son dans la chambre', [{ piece: 'chambre', type: 'volume', sens: 'plus' }]],
-  ['baisse le son', [{ piece: 'salon', type: 'volume', sens: 'moins' }]],
-  ['mets du bruit blanc partout', [{ piece: 'toutes', type: 'jouer', son: 'bruit_blanc' }]],
+  // un seul appareil (comme une enceinte connectée) : le son est toujours joué par l'assistant
+  ['mets de la pluie', [{ type: 'jouer', son: 'pluie' }]],
+  ['joue les vagues', [{ type: 'jouer', son: 'vagues' }]],
+  ['lance une berceuse dans la chambre', [{ type: 'jouer', son: 'berceuse' }]],      // la pièce dite ne change rien
+  ['mets la musique afrobeat', [{ type: 'jouer', son: 'musique', fichiers: ['Afrobeat - Mix.mp3'] }]],
+  ['arrête la musique', [{ type: 'arreter' }]],
+  ['stop', [{ type: 'arreter' }]],
+  ['monte le son', [{ type: 'volume', sens: 'plus' }]],
+  ['baisse le son', [{ type: 'volume', sens: 'moins' }]],
+  ['mets du bruit blanc', [{ type: 'jouer', son: 'bruit_blanc' }]],
 ];
 for (const [phrase, attendu] of casSons) {
   test(`sons : « ${phrase} »`, () => {

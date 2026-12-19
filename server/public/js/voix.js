@@ -1,10 +1,10 @@
 // Assistant vocal : parole -> texte (navigateur), POST /api/voice, texte -> parole (navigateur).
 // Fonctionne sur PC et sur téléphone. Le micro n'est autorisé par le navigateur qu'en HTTPS
 // (ou sur localhost) : voir README, « Le téléphone comme micro et haut-parleur ».
-// Chaque appareil choisit sa pièce : il reçoit les sons demandés pour cette pièce (« mets de la pluie dans la chambre »).
+// Un seul appareil, comme une enceinte connectée : les sons demandés (« mets de la pluie ») sont joués ici.
 const $ = id => document.getElementById(id);
 const log = $('log'), mic = $('mic'), continu = $('continu'), rapide = $('rapide'), warn = $('warn');
-const choixPiece = $('piece'), lecture = $('lecture'), stop = $('stop');
+const lecture = $('lecture'), stop = $('stop');
 const micLbl = $('micLbl'), vide = $('vide'), silence = $('silence');
 
 function ajoute(cls, txt, detail) {
@@ -15,13 +15,10 @@ function ajoute(cls, txt, detail) {
 }
 function avertir(html) { warn.hidden = false; warn.innerHTML = html; }
 
-// --- pièce de cet appareil (gardée dans le navigateur) ---
-choixPiece.value = localStorage.getItem('sh-piece') || 'salon';
+// --- liaison temps réel : cet assistant reçoit les sons à jouer ---
 const socket = io({ withCredentials: true });
-const annoncerPiece = () => socket.emit('piece', choixPiece.value);
-socket.on('connect', annoncerPiece);
+socket.on('connect', () => socket.emit('voix'));
 socket.on('connect_error', () => avertir('Connectez-vous d\'abord dans <a href="/app">l\'application</a>, puis revenez sur cette page.'));
-choixPiece.addEventListener('change', () => { localStorage.setItem('sh-piece', choixPiece.value); annoncerPiece(); Sons.deverrouiller(); });
 
 // --- voix de la réponse ---
 let enTrainDeParler = false, sonEnAttente = null;
@@ -33,7 +30,7 @@ function dire(txt) {
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 
-// --- sons reçus pour cette pièce ---
+// --- sons à jouer sur cet appareil ---
 socket.on('son', m => {
   if (m.type === 'arreter') { sonEnAttente = null; Sons.arreter(); }
   else if (m.type === 'volume') Sons.changerVolume(m.sens);
@@ -55,7 +52,7 @@ async function envoyer(txt, ecouteMs) {
   const t0 = performance.now();
   try {
     const r = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: txt, piece: choixPiece.value }) });
+      body: JSON.stringify({ text: txt }) });
     if (r.status === 401 || r.status === 403) {
       avertir('Connectez-vous d\'abord dans <a href="/app">l\'application</a>, puis revenez sur cette page.');
       return;

@@ -4,7 +4,7 @@ import { comprendre } from "./intents.js";
 import { parNom } from "./tools.js";
 
 const AIDE = "Je peux allumer ou éteindre les lumières, le ventilateur, lancer l'arrosage, ouvrir la porte avec le code ou le portail, " +
-  "lancer les modes absent, nuit et retour, mettre de la musique ou des sons dans une pièce, et donner la température, l'humidité ou le niveau de la poubelle.";
+  "lancer les modes absent, nuit et retour, mettre de la musique ou des sons, et donner la température, l'humidité ou le niveau de la poubelle.";
 
 // intent -> [outil, arguments]
 function choisirOutil({ intent, slots = {} }) {
@@ -23,9 +23,9 @@ function choisirOutil({ intent, slots = {} }) {
     case "poubelle": return ["lire_mesure", { quoi: "poubelle" }];
     case "porte_etat": return ["lire_mesure", { quoi: "porte" }];
     case "etat_maison": return ["lire_mesure", { quoi: "resume" }];
-    case "son_jouer": return ["jouer_son", { son: slots.son, titre: slots.titre || undefined, piece: slots.piece || undefined }];
-    case "son_arreter": return ["arreter_son", { piece: slots.piece || undefined }];
-    case "son_volume": return ["volume_son", { sens: slots.sens, piece: slots.piece || undefined }];
+    case "son_jouer": return ["jouer_son", { son: slots.son, titre: slots.titre || undefined }];
+    case "son_arreter": return ["arreter_son", {}];
+    case "son_volume": return ["volume_son", { sens: slots.sens }];
     default: return null;
   }
 }

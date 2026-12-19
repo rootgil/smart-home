@@ -31,17 +31,12 @@ if (document.documentElement.classList.contains('widget')) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') fermer(); });
 }
 
-// Réglages de l'appareil : ouverts sur PC, repliés sur téléphone (la pièce reste visible en résumé)
+// Options d'écoute : ouvertes sur PC, repliées sur téléphone
 const reglages = document.getElementById('reglages');
-const choix = document.getElementById('piece');
-const pieceNom = document.getElementById('pieceNom');
 const petitEcran = matchMedia('(max-width: 900px)');
 const plier = () => { reglages.open = !petitEcran.matches; };
 plier();
 petitEcran.addEventListener('change', plier);
-const nommer = () => { pieceNom.textContent = choix.options[choix.selectedIndex]?.text || ''; };
-choix.addEventListener('change', nommer);
-nommer();   // voix.js (déjà exécuté) a remis la pièce enregistrée
 
 fetch('/api/me', { credentials: 'same-origin' })
   .then(r => (r.ok ? r.json() : null))

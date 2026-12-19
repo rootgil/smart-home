@@ -19,13 +19,10 @@ const ETAT_PORTE = { fermee: "fermée", ouverte: "ouverte", bloquee: "bloquée a
 
 const BLOCAGE_MS = 30_000;
 
-// Sons : joués par les appareils (téléphone, PC) dont la page /voix est réglée sur la pièce.
-// ctx.diffuser(piece, message) les envoie ; ctx.pieceAppareil = pièce de l'appareil qui parle.
-const PIECES_SON = ["salon", "cuisine", "chambre", "bureau", "exterieur"];
-const DANS_PIECE = { salon: "dans le salon", cuisine: "dans la cuisine", chambre: "dans la chambre", bureau: "dans le bureau", exterieur: "dans la cour", toutes: "partout" };
+// Sons : joués par l'assistant lui-même (un seul appareil, comme une enceinte connectée).
+// ctx.diffuser(message) les envoie à l'assistant vocal ouvert (page /voix ou bouton micro de l'app).
 const NOMS_SONS = { pluie: "la pluie", vagues: "les vagues", bruit_blanc: "le bruit blanc", berceuse: "une berceuse", reveil: "le réveil", musique: "de la musique" };
 const SONS = Object.keys(NOMS_SONS);
-const pieceCible = (piece, ctx) => (piece === "toutes" || PIECES_SON.includes(piece) ? piece : PIECES_SON.includes(ctx.pieceAppareil) ? ctx.pieceAppareil : "salon");
 const simplifier = (t) => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9]+/g, " ").trim();   // comme le clavier : 30 s après 3 codes faux
 
 const tools = [
@@ -107,36 +104,34 @@ const tools = [
   },
   {
     name: "jouer_son",
-    description: "Joue un son ou de la musique dans une pièce (sur le téléphone ou le PC de cette pièce). Sans pièce : celle de l'appareil qui parle.",
-    parameters: { type: "object", properties: {
-      son: { type: "string", enum: SONS }, titre: { type: "string" }, piece: { type: "string", enum: [...PIECES_SON, "toutes"] } }, required: ["son"] },
-    run({ son, titre, piece }, ctx) {
-      const p = pieceCible(piece, ctx);
-      if (son !== "musique") { ctx.diffuser(p, { type: "jouer", son }); return `Je mets ${NOMS_SONS[son]} ${DANS_PIECE[p]}.`; }
+    description: "Joue un son ou de la musique sur l'assistant (l'appareil qui écoute).",
+    parameters: { type: "object", properties: { son: { type: "string", enum: SONS }, titre: { type: "string" } }, required: ["son"] },
+    run({ son, titre }, ctx) {
+      if (son !== "musique") { ctx.diffuser({ type: "jouer", son }); return `Je mets ${NOMS_SONS[son]}.`; }
       const fichiers = ctx.musiques || [];
       if (!fichiers.length) {
-        ctx.diffuser(p, { type: "jouer", son: "berceuse" });
-        return `Je n'ai pas encore de musique dans le dossier sons du serveur, je mets une berceuse ${DANS_PIECE[p]}.`;
+        ctx.diffuser({ type: "jouer", son: "berceuse" });
+        return "Je n'ai pas encore de musique dans le dossier sons du serveur, je mets une berceuse.";
       }
       let choix = null;
       if (titre) choix = fichiers.find((f) => simplifier(f).includes(simplifier(titre)));
       if (titre && !choix) return `Je ne trouve pas « ${titre} » dans la musique du serveur.`;
       const liste = choix ? [choix] : [...fichiers].sort(() => Math.random() - 0.5);   // sans titre : lecture aléatoire
-      ctx.diffuser(p, { type: "jouer", son: "musique", fichiers: liste });
-      return choix ? `Je mets ${simplifier(choix)} ${DANS_PIECE[p]}.` : `Je mets de la musique ${DANS_PIECE[p]}.`;
+      ctx.diffuser({ type: "jouer", son: "musique", fichiers: liste });
+      return choix ? `Je mets ${simplifier(choix)}.` : "Je mets de la musique.";
     },
   },
   {
     name: "arreter_son",
-    description: "Arrête le son ou la musique dans une pièce, ou partout.",
-    parameters: { type: "object", properties: { piece: { type: "string", enum: [...PIECES_SON, "toutes"] } } },
-    run({ piece }, ctx) { const p = pieceCible(piece, ctx); ctx.diffuser(p, { type: "arreter" }); return `J'arrête le son ${DANS_PIECE[p]}.`; },
+    description: "Arrête le son ou la musique de l'assistant.",
+    parameters: { type: "object", properties: {} },
+    run(_, ctx) { ctx.diffuser({ type: "arreter" }); return "J'arrête le son."; },
   },
   {
     name: "volume_son",
-    description: "Monte ou baisse le volume du son dans une pièce.",
-    parameters: { type: "object", properties: { sens: { type: "string", enum: ["plus", "moins"] }, piece: { type: "string", enum: [...PIECES_SON, "toutes"] } }, required: ["sens"] },
-    run({ sens, piece }, ctx) { const p = pieceCible(piece, ctx); ctx.diffuser(p, { type: "volume", sens }); return sens === "plus" ? "Plus fort." : "Moins fort."; },
+    description: "Monte ou baisse le volume du son de l'assistant.",
+    parameters: { type: "object", properties: { sens: { type: "string", enum: ["plus", "moins"] } }, required: ["sens"] },
+    run({ sens }, ctx) { ctx.diffuser({ type: "volume", sens }); return sens === "plus" ? "Plus fort." : "Moins fort."; },
   },
   {
     name: "lire_mesure",
@@ -163,4 +158,4 @@ const tools = [
 ];
 
 const parNom = Object.fromEntries(tools.map((t) => [t.name, t]));
-export { tools, parNom, PIECES_SON };
+export { tools, parNom };

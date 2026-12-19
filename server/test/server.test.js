@@ -334,31 +334,29 @@ function socketVoix(cookie) {
   return { pret, recus, emit: (...a) => ws.send('42' + JSON.stringify(a)), close: () => ws.close() };
 }
 
-test('sons : envoyés seulement aux appareils de la pièce demandée', async () => {
+test('sons : joués par l\'assistant ouvert (un seul appareil, comme une enceinte connectée)', async () => {
   const cookie = cookieOf(await login('admin', PASSWORD));
-  const chambre = socketVoix(cookie), salon = socketVoix(cookie);
-  await Promise.all([chambre.pret, salon.pret]);
-  chambre.emit('piece', 'chambre'); salon.emit('piece', 'salon');
-  await new Promise(r => setTimeout(r, 200));
-  const say = (text, piece) => fetch(`${base}/api/voice`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ text, piece }),
+  const say = text => fetch(`${base}/api/voice`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ text }),
   }).then(r => r.json());
 
-  assert.match((await say('mets de la pluie dans la chambre', 'salon')).phrase, /pluie dans la chambre/);
-  await say('arrête le son', 'salon');                          // sans pièce : celle de l'appareil qui parle
-  await new Promise(r => setTimeout(r, 200));
-  assert.deepEqual(chambre.recus.filter(e => e[0] === 'son').map(e => e[1]), [{ type: 'jouer', son: 'pluie' }]);
-  assert.deepEqual(salon.recus.filter(e => e[0] === 'son').map(e => e[1]), [{ type: 'arreter' }]);
+  // aucun assistant ouvert : on le dit
+  assert.match((await say('mets de la pluie')).phrase, /Ouvrez l'assistant vocal/);
 
-  // personne dans la cuisine : on le dit
-  assert.match((await say('mets les vagues dans la cuisine', 'salon')).phrase, /Aucun appareil/);
-  // pièce inventée par le client : ignorée, on retombe sur la pièce par défaut
-  await say('joue la pluie', '../../etc');
+  const assistant = socketVoix(cookie), appli = socketVoix(cookie);
+  await Promise.all([assistant.pret, appli.pret]);
+  assistant.emit('voix');                                        // seule la page de l'assistant s'annonce
+  await new Promise(r => setTimeout(r, 200));
+  assert.match((await say('mets de la pluie dans la chambre')).phrase, /^Je mets la pluie\.$/);
+  await say('arrête le son');
+  await new Promise(r => setTimeout(r, 200));
+  assert.deepEqual(assistant.recus.filter(e => e[0] === 'son').map(e => e[1]), [{ type: 'jouer', son: 'pluie' }, { type: 'arreter' }]);
+  assert.equal(appli.recus.filter(e => e[0] === 'son').length, 0);   // les autres pages de l'app ne jouent rien
   // fichiers de musique : connexion obligatoire, rien en dehors de server/sons/
   assert.equal((await fetch(`${base}/sons/a.mp3`)).status, 401);
   assert.equal((await fetch(`${base}/sons/..%2Fserver.js`, { headers: { Cookie: cookie } })).status, 404);
   assert.equal((await fetch(`${base}/sons/..%2Fsecrets.mp3`, { headers: { Cookie: cookie } })).status, 404);
-  chambre.close(); salon.close();
+  assistant.close(); appli.close();
 });
 
 test('rapidité : réponse du serveur mesurée, en-tête Server-Timing', async () => {
@@ -368,7 +366,7 @@ test('rapidité : réponse du serveur mesurée, en-tête Server-Timing', async (
     const t = performance.now();
     const res = await fetch(`${base}/api/voice`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie },
-      body: JSON.stringify({ text: 'quelle est la température', piece: 'salon' }),
+      body: JSON.stringify({ text: 'quelle est la température' }),
     });
     await res.json();
     durees.push(performance.now() - t);
